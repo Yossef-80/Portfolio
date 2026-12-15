@@ -1,3 +1,5 @@
+"use client";
+
 import { useEffect, useRef, type CSSProperties } from "react";
 import type { Expression } from "@/lib/copy";
 
@@ -115,18 +117,20 @@ function Mouth({ e }: { e: Expression }) {
   }
 }
 
-export default function Token({
+export default function Fahim({
   expression = "excited",
   size = 140,
   className = "",
   sleeping = false,
   trackMouse = true,
+  director = false,
 }: {
   expression?: Expression;
   size?: number;
   className?: string;
   sleeping?: boolean;
   trackMouse?: boolean;
+  director?: boolean;
 }) {
   const e = sleeping ? "sleepy" : expression;
   const ref = useRef<SVGSVGElement>(null);
@@ -159,7 +163,7 @@ export default function Token({
       height={(size * 158) / 140}
       className={`token token--${e} ${className}`}
       role="img"
-      aria-label="Fahim, the enthusiastic chatbot"
+      aria-label="Fahim, the chatbot who thinks he is a film director"
     >
       <defs>
         <radialGradient id="tokenBody" cx="36%" cy="26%" r="85%">
@@ -242,6 +246,19 @@ export default function Token({
           <Eyes e={e} />
           <Mouth e={e} />
         </g>
+
+        {/* لبس المخرج: بيريه ونضارة */}
+        {director && (
+          <g>
+            <path d="M34 42 C36 18 98 10 112 36 C92 30 58 32 34 42 Z" fill="#1b1b22" stroke="#ff4d6d" strokeWidth="2.5" />
+            <circle cx="78" cy="19" r="3.5" fill="#ff4d6d" />
+            <g fill="none" stroke="#ffd166" strokeWidth="2.6">
+              <circle cx="54" cy="74" r="15" />
+              <circle cx="86" cy="74" r="15" />
+              <path d="M69 74 H71 M39 72 L32 68 M101 72 L108 68" />
+            </g>
+          </g>
+        )}
 
         {/* شرر بيطلع من الجسم */}
         <g className="token__sparks">

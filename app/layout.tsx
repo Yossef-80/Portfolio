@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "هو بيفتي.. ويوسف بيشتغل · Youssef",
+  title: "Youssef · AI / LLM Engineer",
   description:
-    "An enthusiastic chatbot fakes Youssef's résumé — the Guardrail catches every lie. Portfolio of Youssef, AI Engineer.",
+    "Youssef is busy, so a chatbot with a director complex takes the interview. Portfolio of Youssef, AI / LLM Engineer.",
 };
 
 export const viewport: Viewport = {

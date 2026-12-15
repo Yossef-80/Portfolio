@@ -1,302 +1,199 @@
 // ============================================================
-//  كل النصوص في هنا — عدّل هنا بس
-//  All copy lives here. Edit this file only.
-//  lang: "en" = الإنجليزي الأساسي، "ar" = المصري mode
+//  كل النصوص هنا — عدّل هنا بس
+//  All copy lives here. Every claim about Youssef must be true:
+//  if you can't defend it in an interview, delete it.
 // ============================================================
 
-export type Expression =
-  | "excited"
-  | "lying"
-  | "shocked"
-  | "sleepy"
-  | "scared"
-  | "smug";
-
+export type Expression = "excited" | "lying" | "shocked" | "sleepy" | "scared" | "smug";
 export type Mode = "simple" | "engineers";
+export type Lang = "en" | "ar";
+export type FilmId = "intro" | "board" | "vision" | "sahm" | "cvtool" | "business" | "journey" | "hire";
 
-export interface SceneCopy {
-  id: string;
-  num: number;
-  kicker: string; // عنوان صغير فوق
-  title: string; // العنوان الضخم
-  token: { en: string; ar: string };
+type T = { en: string; ar: string };
+
+export interface Film {
+  id: FilmId;
+  question: T;
+  genre: string;
+  title: T;
+  line: T; // كلام فهيم
   expression: Expression;
-  explain: { simple: string; engineers: string };
-  note?: string; // سطر صغير تحت (كشف/ملاحظة)
+  simple: T; // يعني إيه؟
+  engineers: T;
+  fact: T; // الحقيقة
+  colors: [string, string];
 }
 
-export const tagline = {
-  en: "He fakes it · Youssef ships it",
-  ar: "هو بيفتي.. ويوسف بيشتغل",
+export const tagline: T = {
+  en: "Knows everything… roughly.",
+  ar: "فاهم كل حاجة.. تقريبًا",
 };
 
-// ------------------------------------------------------------
-// المشاهد — فهيم بيتكلم من هنا، عدّل براحتك
-// ------------------------------------------------------------
-export const scenes: SceneCopy[] = [
-  {
-    id: "loader",
-    num: 0,
-    kicker: "BOOT SEQUENCE",
-    title: "Loading Youssef…",
-    token: {
-      en: "Loading GPA… 3.42. Tried to round it to 4 — the Inspector freaked out.",
-      ar: "بحمّل الـGPA.. 3.42. حاولت أقرّبها لـ4 والمفتّش زعّق",
-    },
-    expression: "excited",
-    explain: {
-      simple: "I only load what's real. 3.42 is 3.42 — I tried rounding up and got stamped for it.",
-      engineers: "Deterministic bootstrap: facts come from the CV payload, hardcoded. I don't generate grades, I read them.",
-    },
+export const intro = {
+  kicker: "THE INTERVIEW · TAKE 1",
+  title: { en: "Youssef is busy. Ask me.", ar: "يوسف مش فاضي. اسألني أنا." },
+  line: {
+    en: "I'm Fahim. I'm doing this interview for him. I know him by heart… roughly.",
+    ar: "أنا فهيم، داخل الانترفيو بداله. حافظه.. تقريبًا",
   },
-  {
-    id: "birth",
-    num: 1,
-    kicker: "SCENE 01 — ORIGIN",
-    title: "Fahim is born",
-    token: {
-      en: "The name's Fahim — I was built for one job: get Youssef hired. If I fail, they delete me.",
-      ar: "اسمي فهيم.. أنا اتعملت مخصوص عشان أوظّف يوسف. لو فشلت هيعملولي delete",
-    },
-    expression: "excited",
-    explain: {
-      simple: "A chatbot is a program that talks like a receptionist — I talk like an intern who really, really wants this.",
-      engineers: "One system prompt, a handful of tools, and a single KPI: a hire. Failure state: I get deleted.",
-    },
+};
+
+export const board = {
+  title: { en: "Pick a question", ar: "اختار سؤال" },
+  sub: {
+    en: "Each one rolls a short film. Or just keep scrolling.",
+    ar: "كل سؤال بيشغّل فيلم قصير. أو كمّل scroll",
   },
+};
+
+export const films: Film[] = [
   {
-    id: "fatwa",
-    num: 2,
-    kicker: "SCENE 02 — FIRST LIE",
-    title: "Youssef invented the internet!",
-    token: {
-      en: "Youssef invented the internet!… okay fine: CS grad, Ain Shams, works in AI.",
-      ar: "يوسف مخترع الإنترنت!.. طب خلاص، خريج حاسبات عين شمس وشغله AI",
-    },
-    expression: "lying",
-    explain: {
-      simple: "I lie with total confidence. Good thing there's a red stamp waiting behind me.",
-      engineers: "Hallucination, meet guardrail: the validator fires at generation time. The stamp is just an error handler with better branding.",
-    },
-    note: "Guardrail event — the stamp is red for a reason",
-  },
-  {
-    id: "suitcase",
-    num: 3,
-    kicker: "SCENE 03 — MEMORY",
-    title: "The suitcase brain",
-    token: {
-      en: "I remember everything… wait, who are you again?",
-      ar: "حافظ كل حاجة.. هو إنت مين؟",
-    },
+    id: "vision",
+    question: { en: "Do you know computer vision?", ar: "بتعرف computer vision؟" },
+    genre: "SCI-FI",
+    title: { en: "The Machine That Sees", ar: "الآلة اللي بتشوف" },
+    line: { en: "It says I'm a toaster, 97%? Rude.", ar: "أنا توستر بنسبة 97%؟ عيب كده" },
     expression: "shocked",
-    explain: {
-      simple: "My brain is a suitcase. Overpack it and your oldest skills fall out the zipper — rude, but true.",
-      engineers: "Bounded context window: overflow evicts the oldest tokens. Packing the CV twice doesn't help — it just loses the good bits.",
+    simple: {
+      en: "Teaching a computer to look at a picture and tell what's in it.",
+      ar: "بنعلّم الكمبيوتر يشوف الصورة ويعرف اللي فيها",
     },
-  },
-  {
-    id: "eye",
-    num: 4,
-    kicker: "SCENE 04 — VISION",
-    title: "The all-seeing lens",
-    token: {
-      en: "I'm a toaster, 97%? Youssef spent 1.5 years on this — have some respect.",
-      ar: "أنا توستر بنسبة 97%؟ يوسف اشتغل سنة ونص على الحاجات دي، عيب",
+    engineers: {
+      en: "Computer vision and chatbot projects at a startup, part-time.",
+      ar: "مشاريع computer vision وchatbots في startup، part-time",
     },
-    expression: "shocked",
-    explain: {
-      simple: "The lens doesn't care about your feelings — it measures. And it still thinks I'm a toaster.",
-      engineers: "CNN/ViT classifier with confidence scores. 97% 'toaster' is a training-data problem, not a me problem.",
-    },
-  },
-  {
-    id: "library",
-    num: 5,
-    kicker: "SCENE 05 — RETRIEVAL",
-    title: "Open-book exam",
-    token: {
-      en: "I'm not allowed to answer from memory. Open-book exam.",
-      ar: "ممنوع أجاوب من دماغي. امتحان open book",
-    },
-    expression: "smug",
-    explain: {
-      simple: "Open book, open files, open everything. I'm not allowed to answer from memory — cheating, but legally.",
-      engineers: "RAG: embed → retrieve → ground. No retrieval, no reply — I'd rather cite a source than improvise a career.",
-    },
+    fact: { en: "About 1.5 years part-time at a startup.", ar: "حوالي سنة ونص part-time في startup" },
+    colors: ["#35e1ff", "#8a7dff"],
   },
   {
     id: "sahm",
-    num: 6,
-    kicker: "SCENE 06 — SAHM",
-    title: "Four agents, one budget",
-    token: {
-      en: "Let's spend the whole 100k right now!",
-      ar: "هصرف الـ100 ألف كلهم دلوقتي!",
-    },
+    question: { en: "Have you worked in a team?", ar: "اشتغلت في فريق؟" },
+    genre: "HEIST",
+    title: { en: "The Sahm Job", ar: "عملية سهم" },
+    line: { en: "Crew's ready. Let's spend 100,000 EGP!", ar: "العصابة جاهزة. هنصرف 100 ألف جنيه!" },
     expression: "excited",
-    explain: {
-      simple: "Four tiny workers plan your ads. I can spend the whole budget — except every pound needs your signature first.",
-      engineers: "Analyst → creative → performance → orchestrator. Agents propose, human signs: human-in-the-loop on every pound.",
+    simple: {
+      en: "A team of digital workers plans the ads, and nothing changes on Meta without your approval.",
+      ar: "فريق موظفين رقميين بيخطط للإعلانات، ومفيش تغيير على Meta من غير موافقتك",
     },
-    note: "Graduation project · team of 5 · budget is a demo scenario",
+    engineers: {
+      en: "Next.js, FastAPI, LangGraph. A Brain routes to five agents with per-agent tool allowlists and BM25 memory.",
+      ar: "Next.js وFastAPI وLangGraph. الـBrain بيوزّع على خمسة agents، لكل واحد tools محدودة، وذاكرة BM25",
+    },
+    fact: {
+      en: "Graduation project, team of five. The budget is a demo scenario.",
+      ar: "مشروع تخرج مع فريق من خمسة، والميزانية سيناريو demo",
+    },
+    colors: ["#ffb000", "#ff4d4d"],
   },
   {
-    id: "grader",
-    num: 7,
-    kicker: "SCENE 07 — THE GRADER",
-    title: "The red pen",
-    token: {
-      en: "Needs experience… and stop making things up.",
-      ar: "محتاج خبرة، وبطّل تأليف",
+    id: "cvtool",
+    question: { en: "Do you build things for people?", ar: "بتساعد الناس؟" },
+    genre: "SCHOOL DRAMA",
+    title: { en: "The Red Pen", ar: "القلم الأحمر" },
+    line: { en: "I submitted my own CV. 'Needs experience. Stop exaggerating.'", ar: "قدّمت الـCV بتاعي: «محتاج خبرة، وبطّل مبالغة»" },
+    expression: "scared",
+    simple: {
+      en: "A free tool that reads your CV and tells you how to improve it.",
+      ar: "أداة مجانية بتقرا الـCV وتقولك تحسّنه إزاي",
     },
-    expression: "smug",
-    explain: {
-      simple: "I read CVs with a red pen and zero mercy. Free, mean, weirdly accurate.",
-      engineers: "Rule-based checks plus a fixed rubric, line-level rewrites. Free tool, deterministic first — no API bills.",
+    engineers: {
+      en: "Streamlit, with the user's own Groq or Gemini API key.",
+      ar: "Streamlit، والمستخدم بيحط الـAPI key بتاعه من Groq أو Gemini",
     },
+    fact: { en: "Built as a charity project.", ar: "معمولة كمشروع خيري" },
+    colors: ["#7cffb2", "#ff6b6b"],
   },
   {
-    id: "funnel",
-    num: 8,
-    kicker: "SCENE 08 — FUNNEL",
-    title: "See it → want it → buy it",
-    token: {
-      en: "This engineer gets customers. I get errors.",
-      ar: "المهندس ده بيعرف يجيب زباين كمان. أنا بجيب errors",
-    },
+    id: "business",
+    question: { en: "Do you understand business?", ar: "تفهم في البيزنس؟" },
+    genre: "90s COMMERCIAL",
+    title: { en: "Call Now!", ar: "اتصل الآن!" },
+    line: { en: "Call now! The first ten recruiters get a free Youssef!", ar: "اتصل الآن! أول عشر recruiters ليهم يوسف هدية" },
     expression: "excited",
-    explain: {
-      simple: "Thousands see it, hundreds care, a few actually text back. The funnel doesn't lie — I usually do.",
-      engineers: "Impression → conversion → contact, tracked end to end. CAC is the metric that survives my nonsense.",
+    simple: {
+      en: "Many people see an ad, some care, a few send a WhatsApp message.",
+      ar: "ناس كتير تشوف الإعلان، شوية يهتموا، وأقل يبعتوا رسالة",
     },
+    engineers: {
+      en: "Media buying: Facebook Ads to WhatsApp and Messenger funnel.",
+      ar: "Media buying: فانل من Facebook Ads لـWhatsApp وMessenger",
+    },
+    fact: { en: "Media buying for a real client.", ar: "media buying لعميل حقيقي" },
+    colors: ["#ff4fd8", "#ffe347"],
   },
   {
     id: "journey",
-    num: 9,
-    kicker: "SCENE 09 — THE MAP",
-    title: "Next stage: locked",
-    token: {
-      en: "The next stage is locked. The key is with you, recruiter.",
-      ar: "المرحلة الجاية مقفولة.. مفتاحها عندك يا recruiter",
+    question: { en: "Where did you learn all this?", ar: "اتعلمت فين؟" },
+    genre: "ADVENTURE",
+    title: { en: "Level Map", ar: "خريطة المراحل" },
+    line: { en: "Next level is locked. You're holding the key.", ar: "المرحلة الجاية مقفولة.. مفتاحها عندك" },
+    expression: "smug",
+    simple: { en: "University, then real projects, then more training.", ar: "جامعة، وبعدين مشاريع، وبعدين تدريب" },
+    engineers: {
+      en: "CS at Ain Shams, startup work, DEY HireReady (Computer Vision & LLM Engineering).",
+      ar: "حاسبات عين شمس، وشغل startup، وDEY HireReady (CV & LLM Engineering)",
     },
-    expression: "excited",
-    explain: {
-      simple: "Ain Shams → startup → DEY HireReady. Next level's locked, and the key's on your desk, recruiter.",
-      engineers: "CS degree → product-minded AI engineering → sales-enablement AI. The save file exists — you hold the controller.",
-    },
-  },
-  {
-    id: "hire",
-    num: 10,
-    kicker: "SCENE 10 — HIRE",
-    title: "Hire Youssef",
-    token: {
-      en: "If you hire him, I'll be out of a job… so go easy on the button.",
-      ar: "لو وظفتوه أنا هقعد من غير شغل.. دوس بس براحة",
-    },
-    expression: "excited",
-    explain: {
-      simple: "Big green button up there. Or ask the cards below — hand-written, guardrailed, zero imagination.",
-      engineers: "Deterministic FAQ cards: no LLM, no API bill. Possibly the only bot on the internet that physically cannot hallucinate.",
-    },
+    fact: { en: "Computer Science, Ain Shams. GPA 3.42.", ar: "حاسبات عين شمس، GPA 3.42" },
+    colors: ["#a6ff4d", "#4dc3ff"],
   },
 ];
 
-// ------------------------------------------------------------
-// كروت الـFAQ — عدّل السؤال والجواب والمصدر
-// ------------------------------------------------------------
-export interface FaqCard {
-  q: { en: string; ar: string };
-  a: { en: string; ar: string };
-  source: string; // المصدر: CV / SAHM / …
-  guardrail?: boolean; // لو true: الجواب "ممنوع" — المفتّش يرد
-}
+export const agents = [
+  { name: "Nour", does: { en: "Deep research, competitor ads, reviews", ar: "deep research وإعلانات المنافسين والمراجعات" } },
+  { name: "Omar", does: { en: "Content strategy and calendar", ar: "content strategy وتقويم المحتوى" } },
+  { name: "Layla", does: { en: "Image generation, copy, scripts", ar: "توليد صور ونصوص وسكريبت" } },
+  { name: "Karim", does: { en: "Campaign performance analysis", ar: "تحليل أداء الحملات" } },
+  { name: "Salma", does: { en: "Optimization suggestions", ar: "اقتراحات تحسين" } },
+];
 
-export const faq: FaqCard[] = [
+export const sahm = {
+  url: "https://sahm-ai.vercel.app",
+  // ← اكتب دورك إنت في سهم بجملة واحدة، ولو فاضي مش هيظهر
+  myRole: { en: "", ar: "" } as T,
+};
+
+export const hire = {
+  question: { en: "Should we hire him?", ar: "نوظفه؟" },
+  title: { en: "The End?", ar: "النهاية؟" },
+  line: { en: "If you hire him I'm out of a job… so press gently.", ar: "لو وظفتوه أنا هقعد من غير شغل.. دوس بس براحة" },
+};
+
+export const faq: { q: T; a: T }[] = [
   {
     q: { en: "What does Youssef do?", ar: "يوسف بيشتغل إيه؟" },
     a: {
-      en: "AI engineer: LLM apps, computer vision, and agents that plan ad campaigns.",
-      ar: "مهندس AI: تطبيقات LLM وcomputer vision وagents بتخطط لحملات الإعلانات.",
+      en: "He works toward AI / LLM engineering: computer vision, chatbots and agents, plus media buying.",
+      ar: "شغال على AI/LLM engineering: computer vision وchatbots وagents، وكمان media buying",
     },
-    source: "CV",
   },
   {
-    q: { en: "Strongest project?", ar: "أقوى مشروع؟" },
-    a: {
-      en: "Sahm — a team of five built a multi-agent ad platform. He owned the AI pipeline.",
-      ar: "Sahm — فريق من خمسة بنى منصة إعلانات multi-agent، وهو مسؤول الـAI pipeline.",
-    },
-    source: "SAHM",
-  },
-  {
-    q: { en: "How much experience?", ar: "عنده خبرة قد إيه؟" },
-    a: {
-      en: "1.5 years shipping the exact things this site is showing off.",
-      ar: "سنة ونص في نفس الحاجات اللي الموقع ده بيعملها show-off.",
-    },
-    source: "CV",
-  },
-  {
-    q: { en: "Does he work in a team?", ar: "بيشتغل مع فريق؟" },
-    a: {
-      en: "Sahm (team of 5) and DEY HireReady training — both are team settings.",
-      ar: "Sahm بفريق من خمسة وتدريب DEY HireReady — الاتنين إعدادات فرق.",
-    },
-    source: "CV",
+    q: { en: "How much experience?", ar: "خبرته قد إيه؟" },
+    a: { en: "About 1.5 years part-time at a startup.", ar: "حوالي سنة ونص part-time في startup" },
   },
   {
     q: { en: "What's his salary?", ar: "مرتبه كام؟" },
-    a: {
-      en: "Not on any card. The Guardrail blocks it — talk to Youssef directly.",
-      ar: "مش موجود في أي كارت. الـGuardrail مانعني.. كلّم يوسف.",
-    },
-    source: "GUARDRAIL",
-    guardrail: true,
-  },
-  {
-    q: { en: "How do I hire him?", ar: "إزاي أوظّفه؟" },
-    a: {
-      en: "Hit the big green button above — or open the CV. He replies fast.",
-      ar: "دوس الزرار الأخضر اللي فوق — أو افتح الـCV. بيرد بسرعة.",
-    },
-    source: "CV",
+    a: { en: "Not in my script. Ask Youssef.", ar: "مش في السكريبت. اسأل يوسف" },
   },
 ];
 
-// نكت جانبية (شغّالة في الخلفية)
 export const jokes = {
-  fastScroll: {
-    en: "Wait — I memorized this part!",
-    ar: "استنى، ده أنا حافظ الحتة دي!",
-  },
-  idle: {
-    en: "Zzz… I dreamt I'm AGI… *wakes up startled*",
-    ar: "Zzz… حلمت إني AGI… *بتصحّى مخضوضة*",
-  },
-  rateLimit: {
-    en: "Rate limit! I'm on the free plan.",
-    ar: "Rate limit! أنا على الخطة المجانية.",
-  },
+  fastScroll: { en: "Hey! I spent a fortune on that scene!", ar: "استنى، ده أنا صارف على المشهد ده!" },
+  idle: { en: "Zzz… five more minutes, producer…", ar: "Zzz… خمس دقايق كمان يا منتج" },
+  rateLimit: { en: "Easy! I'm on the free plan.", ar: "براحة! أنا على الخطة المجانية" },
   tabTitle: "Come back — Youssef will fire me",
-  reject: {
-    en: "Yes sir… okay, what about 99k?",
-    ar: "حاضر يا فندم.. طب 99 ألف؟",
-  },
+  reject: { en: "Fine… what about 99k?", ar: "حاضر.. طب 99 ألف؟" },
 };
 
-// ------------------------------------------------------------
-// بيانات الموقع — PLACEHOLDER، بدّلها ببياناتك الحقيقية
-// ------------------------------------------------------------
 export const meta = {
   name: "Youssef",
-  role: "AI Engineer",
-  school: "Ain Shams University · Computer Science",
+  role: "AI / LLM Engineer",
+  school: "Computer Science · Ain Shams University",
+  // اللينك الفاضي مش بيظهر
   links: {
-    github: "https://github.com/", // ← لينك GitHub
-    linkedin: "https://linkedin.com/", // ← لينك LinkedIn
-    cv: "#", // ← لينك الـCV PDF
-    email: "mailto:", // ← إيميلك
+    github: "https://github.com/Yossef-80",
+    linkedin: "",
+    cv: "", // مثال: "/cv.pdf" بعد ما تحط الملف في public/
+    email: "", // مثال: "mailto:you@example.com"
   },
 };

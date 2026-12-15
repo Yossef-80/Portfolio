@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
-import type { Lang } from "@/lib/copy";
-import { scoreATS } from "@/lib/atsScorer";
+import { useEffect, useMemo, useState, type ChangeEvent, type DragEvent } from "react";
+import Fahim from "./Fahim";
+import type { Expression, Lang } from "@/lib/copy";
+import { extractBullets, scoreATS } from "@/lib/atsScorer";
 import {
   assembleFinalCv,
   createInitialNodeStatuses,
@@ -15,7 +16,7 @@ import {
   type NodeId,
   type NodeStatus,
 } from "@/lib/cvAgent";
-import { getProviderMeta, PROVIDERS, type ProviderId } from "@/lib/llmProviders";
+import { fetchProviderModels, getProviderMeta, PROVIDERS, type ProviderId } from "@/lib/llmProviders";
 import "./cv-reviewer.css";
 
 interface PdfViewportPage {
@@ -47,22 +48,82 @@ async function extractPdfText(file: File): Promise<string> {
 }
 
 const NODE_META: { id: NodeId; label: { en: string; ar: string } }[] = [
-  { id: "parser", label: { en: "1. Parser", ar: "1. التحليل" } },
-  { id: "jd_analyzer", label: { en: "2. JD Match", ar: "2. تحليل الوظيفة" } },
-  { id: "evaluator", label: { en: "3. ATS + Gaps", ar: "3. تقييم ATS" } },
-  { id: "clarifier", label: { en: "4. HITL Q&A", ar: "4. أسئلة توضيح" } },
-  { id: "optimizer", label: { en: "5. XYZ Rewrite", ar: "5. صياغة XYZ" } },
-  { id: "critic", label: { en: "6. Critic Loop", ar: "6. تدقيق الحقائق" } },
+  { id: "parser", label: { en: "Parser", ar: "التحليل" } },
+  { id: "jd_analyzer", label: { en: "JD Match", ar: "الوظيفة" } },
+  { id: "evaluator", label: { en: "ATS + Gaps", ar: "تقييم ATS" } },
+  { id: "clarifier", label: { en: "HITL Q&A", ar: "توضيح" } },
+  { id: "optimizer", label: { en: "XYZ Rewrite", ar: "صياغة" } },
+  { id: "critic", label: { en: "Critic Loop", ar: "تدقيق" } },
 ];
 
 const STATUS_LABEL: Record<NodeStatus, { en: string; ar: string }> = {
   idle: { en: "Idle", ar: "جاهز" },
-  running: { en: "Running…", ar: "شغّال…" },
+  running: { en: "Running", ar: "شغّال" },
   done: { en: "Done", ar: "تم" },
-  waiting: { en: "Needs input", ar: "ينتظر إجابتك" },
-  skipped: { en: "Skipped", ar: "تم التخطي" },
-  revising: { en: "Revising…", ar: "إعادة مراجعة…" },
+  waiting: { en: "Input", ar: "ينتظر" },
+  skipped: { en: "Skipped", ar: "تخطّي" },
+  revising: { en: "Revising", ar: "مراجعة" },
 };
+
+/* أيقونات SVG نظيفة */
+const IconArrowBack = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M19 12H5M12 19l-7-7 7-7" />
+  </svg>
+);
+const IconUpload = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7cffb2" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
+  </svg>
+);
+const IconEye = ({ off }: { off?: boolean }) => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {off ? (
+      <>
+        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+        <line x1="1" y1="1" x2="23" y2="23" />
+      </>
+    ) : (
+      <>
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+        <circle cx="12" cy="12" r="3" />
+      </>
+    )}
+  </svg>
+);
+const IconShield = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+    <path d="m9 12 2 2 4-4" />
+  </svg>
+);
+
+function ScoreGauge({ score, label }: { score: number; label: string }) {
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const offset = circ * (1 - Math.max(0, Math.min(100, score)) / 100);
+  const stroke = score >= 75 ? "#7cffb2" : score >= 50 ? "#fbbf24" : "#ff6b6b";
+  return (
+    <svg viewBox="0 0 104 104" className="gauge-svg" aria-hidden="true">
+      <circle cx="52" cy="52" r={r} fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth="8" />
+      <circle
+        cx="52"
+        cy="52"
+        r={r}
+        fill="none"
+        stroke={stroke}
+        strokeWidth="8"
+        strokeLinecap="round"
+        strokeDasharray={circ}
+        strokeDashoffset={offset}
+        transform="rotate(-90 52 52)"
+        className="gauge-ring"
+      />
+      <text x="52" y="54" textAnchor="middle" fontSize="25" fontWeight="800" fill="#f8fafc">{score}</text>
+      <text x="52" y="70" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={stroke} letterSpacing="1.2">{label}</text>
+    </svg>
+  );
+}
 
 export default function CvReviewerApp() {
   const [lang, setLang] = useState<Lang>("en");
@@ -70,6 +131,7 @@ export default function CvReviewerApp() {
 
   const [provider, setProvider] = useState<ProviderId>("groq");
   const [demoMode, setDemoMode] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(true);
   const [keys, setKeys] = useState<Record<ProviderId, string>>({
     groq: "",
     gemini: "",
@@ -78,11 +140,18 @@ export default function CvReviewerApp() {
   });
   const [showKey, setShowKey] = useState(false);
   const [model, setModel] = useState(getProviderMeta("groq").defaultModel);
+  const [customModel, setCustomModel] = useState(false);
+  const [liveModels, setLiveModels] = useState<Partial<Record<ProviderId, string[]>>>({});
+  const [modelState, setModelState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [modelNotice, setModelNotice] = useState("");
 
+  const [inputTab, setInputTab] = useState<"cv" | "jd">("cv");
+  const [outputTab, setOutputTab] = useState<"diffs" | "final" | "audit">("diffs");
   const [cvText, setCvText] = useState("");
   const [jdText, setJdText] = useState("");
   const [fileName, setFileName] = useState("");
   const [parsingFile, setParsingFile] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   const [agent, setAgent] = useState<AgentState | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -97,18 +166,61 @@ export default function CvReviewerApp() {
         saved[p.id] = sessionStorage.getItem(`cvr_key_${p.id}`) ?? "";
       });
       setKeys(saved);
+      if (saved.groq) setDrawerOpen(false);
     } catch {
-      // تجاهل لو sessionStorage مقفول
+      // ignore
     }
   }, []);
 
   const currentMeta = getProviderMeta(provider);
   const currentKey = keys[provider];
+  const modelOptions = liveModels[provider]?.length ? liveModels[provider]! : currentMeta.models;
+
+  const refreshModels = async (prov: ProviderId, keyVal: string) => {
+    if (!keyVal.trim() && prov !== "openrouter") {
+      setModelState("idle");
+      setModelNotice("");
+      return;
+    }
+    setModelState("loading");
+    setModelNotice("");
+    try {
+      const list = await fetchProviderModels(prov, keyVal);
+      if (list.length > 0) {
+        setLiveModels((prev) => ({ ...prev, [prov]: list }));
+        setModel((cur) => (list.includes(cur) ? cur : list[0]));
+        setModelState("ready");
+        setModelNotice(`${list.length}`);
+      } else {
+        setModelState("error");
+      }
+    } catch (err) {
+      setModelState("error");
+      setModelNotice(err instanceof Error ? err.message : "Could not load models");
+    }
+  };
+
+  // جلب الموديلات المتاحة تلقائياً بعد إدخال المفتاح
+  useEffect(() => {
+    if (demoMode) return;
+    if (!currentKey.trim() && provider !== "openrouter") {
+      setModelState("idle");
+      setModelNotice("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      void refreshModels(provider, currentKey);
+    }, 500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, currentKey, demoMode]);
 
   const selectProvider = (id: ProviderId) => {
     setDemoMode(false);
     setProvider(id);
-    setModel(getProviderMeta(id).defaultModel);
+    setCustomModel(false);
+    const cached = liveModels[id];
+    setModel(cached?.length ? cached[0] : getProviderMeta(id).defaultModel);
     setError("");
   };
 
@@ -122,9 +234,7 @@ export default function CvReviewerApp() {
     }
   };
 
-  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const processFile = async (file: File) => {
     setError("");
     setFileName(file.name);
     if (file.name.toLowerCase().endsWith(".pdf")) {
@@ -134,17 +244,18 @@ export default function CvReviewerApp() {
         if (text.length < 40) {
           setError(
             lang === "ar"
-              ? "ملف الـPDF يبدو كصورة أو فارغ — من فضلك الصق نص الـCV مباشرة بالأسفل."
-              : "This PDF appears image-only or empty — please paste your CV text directly below."
+              ? "ملف الـPDF يبدو كصورة أو فارغ — الصق نص الـCV مباشرة بالأسفل."
+              : "This PDF appears image-only or empty — paste your CV text directly below."
           );
         } else {
           setCvText(text);
+          setInputTab("cv");
         }
       } catch {
         setError(
           lang === "ar"
-            ? "تعذّر قراءة الـPDF تلقائياً (ربما لعدم توفر اتصال للـparser) — الصق نص الـCV مباشرة بالأسفل."
-            : "Could not parse PDF automatically — please paste your CV text directly below."
+            ? "تعذّر قراءة الـPDF تلقائياً — الصق نص الـCV مباشرة بالأسفل."
+            : "Could not parse PDF automatically — paste your CV text directly below."
         );
       } finally {
         setParsingFile(false);
@@ -152,7 +263,28 @@ export default function CvReviewerApp() {
     } else {
       const text = await file.text();
       setCvText(text);
+      setInputTab("cv");
     }
+  };
+
+  const handleFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) void processFile(file);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) void processFile(file);
+  };
+
+  const onModelSwitch = (nextModel: string) => {
+    setModel(nextModel);
+    setLiveModels((prev) => {
+      const cur = prev[provider] ?? currentMeta.models;
+      return { ...prev, [provider]: cur.includes(nextModel) ? cur : [nextModel, ...cur] };
+    });
   };
 
   const startAnalysis = async () => {
@@ -160,39 +292,31 @@ export default function CvReviewerApp() {
     if (cvText.trim().length < 40) {
       setError(
         lang === "ar"
-          ? "اكتب أو ارفع نص الـCV أولاً (أو اضغط «تحميل CV تجريبي»)."
-          : "Paste or upload your CV first (or click 'Load Sample CV')."
+          ? "اكتب أو ارفع نص الـCV أولاً (أو اضغط «Sample CV»)."
+          : "Paste or upload your CV first (or click 'Sample CV')."
       );
       return;
     }
     if (!demoMode && !currentKey.trim()) {
+      setDrawerOpen(true);
       setError(
         lang === "ar"
-          ? `حط مفتاح الـAPI لـ ${currentMeta.name} الأول (أو اضغط زرار جلب المفتاح أو جرّب وضع Demo).`
-          : `Paste your ${currentMeta.name} API key first, click 'Get API Key ↗', or switch to Demo Mode.`
+          ? `أدخل مفتاح ${currentMeta.name} الأول أو فعّل وضع التجربة (Demo Mode).`
+          : `Enter your ${currentMeta.name} API key first, or switch to Demo Mode.`
       );
       return;
     }
     setBusy(true);
     setAnswers({});
+    setDrawerOpen(false);
     try {
-      const res = await runPhaseOne(
-        cvText,
-        jdText,
-        { provider, apiKey: currentKey, model, demo: demoMode },
-        lang,
-        (next) => setAgent(next)
-      );
+      const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
+      const res = await runPhaseOne(cvText, jdText, cfg, lang, (next) => setAgent(next), onModelSwitch);
       setAgent(res);
       if (res.clarifyingQuestions.length === 0) {
-        const finalRes = await runPhaseTwo(
-          res,
-          {},
-          { provider, apiKey: currentKey, model, demo: demoMode },
-          lang,
-          (next) => setAgent(next)
-        );
+        const finalRes = await runPhaseTwo(res, {}, cfg, lang, (next) => setAgent(next), onModelSwitch);
         setAgent(finalRes);
+        setOutputTab("diffs");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to analyze CV.");
@@ -201,19 +325,22 @@ export default function CvReviewerApp() {
     }
   };
 
-  const resumeWithAnswers = async () => {
+  const resumeWithAnswers = async (skip = false) => {
     if (!agent) return;
     setError("");
     setBusy(true);
     try {
+      const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
       const finalRes = await runPhaseTwo(
         agent,
-        answers,
-        { provider, apiKey: currentKey, model, demo: demoMode },
+        skip ? {} : answers,
+        cfg,
         lang,
-        (next) => setAgent(next)
+        (next) => setAgent(next),
+        onModelSwitch
       );
       setAgent(finalRes);
+      setOutputTab("diffs");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed during optimization.");
     } finally {
@@ -232,11 +359,32 @@ export default function CvReviewerApp() {
     setAgent(nextState);
   };
 
+  // تقييم ATS فوري أثناء الكتابة قبل تشغيل الـAgent
+  const livePreviewATS = useMemo(() => {
+    const jdWords = jdText
+      .split(/[\s,;()]+/)
+      .map((w) => w.trim())
+      .filter((w) => w.length >= 3 && /^[a-z0-9.+#-]+$/i.test(w))
+      .slice(0, 15);
+    return scoreATS(cvText, jdWords);
+  }, [cvText, jdText]);
+
+  const liveBulletsCount = useMemo(() => extractBullets(cvText).length, [cvText]);
   const finalCvText = useMemo(() => (agent ? assembleFinalCv(agent) : ""), [agent]);
   const nodeStatuses = agent?.nodeStatuses ?? createInitialNodeStatuses();
   const isWaitingHitl = agent?.nodeStatuses.clarifier === "waiting";
   const hasResults = Boolean(agent && agent.atsAfter);
   const lastCritic = agent?.criticHistory[agent.criticHistory.length - 1];
+  const engineReady = demoMode || Boolean(currentKey.trim());
+
+  const activeScore = hasResults && agent?.atsAfter ? agent.atsAfter.score : livePreviewATS.score;
+  const fahimMood: Expression = isWaitingHitl
+    ? "scared"
+    : hasResults && activeScore >= 75
+      ? "smug"
+      : busy
+        ? "shocked"
+        : "excited";
 
   const copyFinal = async () => {
     if (!finalCvText) return;
@@ -256,383 +404,583 @@ export default function CvReviewerApp() {
   };
 
   return (
-    <div className="cvr-shell" dir={dir}>
-      <div className="cvr-wrap">
-        <header className="cvr-top">
-          <Link href="/" className="cvr-back">
-            {lang === "en" ? "← Back to Portfolio" : "→ رجوع للبورتفوليو"}
-          </Link>
-          <div className="toggle" role="group" aria-label="Language">
-            <button className={lang === "en" ? "is-on" : ""} onClick={() => setLang("en")}>EN</button>
-            <button className={lang === "ar" ? "is-on" : ""} onClick={() => setLang("ar")}>مصري</button>
-          </div>
-        </header>
-
-        <section className="cvr-hero">
-          <div>
-            <span className="kicker">THE RED PEN · BYOK AI AGENT</span>
-            <h1>{lang === "en" ? "CV Reviewer & Optimizer" : "مراجع ومطوّر الـCV الذكي"}</h1>
-            <p>
-              {lang === "en"
-                ? "6-node stateful agent with deterministic ATS scoring, Human-in-the-Loop clarifying questions, XYZ bullet rewriting, and an anti-hallucination Critic loop — running 100% in your browser with your own API key."
-                : "وكيل ذكي من 6 مراحل بحساب ATS حتمي، وأسئلة توضيح تفاعلية، وإعادة صياغة XYZ، مع حلقة تدقيق تمنع الهلوسة — بيشتغل 100% في متصفحك بمفتاحك الشخصي."}
-            </p>
-          </div>
-        </section>
-
-        {/* 1) اختيار المزود والمفتاح */}
-        <section className="cvr-panel">
-          <div className="cvr-panel__head">
-            <h2>{lang === "en" ? "1. Choose AI Provider & API Key" : "1. اختار المزوّد وحط مفتاح الـAPI"}</h2>
-            <span className="pill">{demoMode ? (lang === "en" ? "Offline Demo" : "تجربة محلية") : currentMeta.name}</span>
+    <div className="studio" dir={dir}>
+      <header className="studio-head">
+        <div className="studio-head__inner">
+          <div className="studio-brand">
+            <Link href="/" className="studio-back">
+              <IconArrowBack />
+              <span>{lang === "en" ? "Portfolio" : "البورتفوليو"}</span>
+            </Link>
+            <div className="studio-title">
+              <Fahim expression={fahimMood} size={36} director trackMouse={false} />
+              <div>
+                <strong>{lang === "en" ? "The Red Pen · AI CV Studio" : "القلم الأحمر · استوديو الـCV"}</strong>
+                <small>{lang === "en" ? "BYOK 6-Node Agent · Zero Hallucination" : "وكيل ذكي بمفتاحك الشخصي · بدون هلوسة"}</small>
+              </div>
+            </div>
           </div>
 
-          <div className="cvr-providers" role="group" aria-label="LLM Providers">
-            {PROVIDERS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`cvr-prov ${!demoMode && provider === p.id ? "is-on" : ""}`}
-                onClick={() => selectProvider(p.id)}
-              >
-                <strong>{p.name}</strong>
-                <span>{p.badge[lang]}</span>
-              </button>
-            ))}
+          <div className="studio-head__right">
             <button
               type="button"
-              className={`cvr-prov ${demoMode ? "is-on" : ""}`}
-              onClick={() => {
-                setDemoMode(true);
-                setError("");
-              }}
+              className={`engine-pill ${engineReady ? "is-ready" : ""}`}
+              onClick={() => setDrawerOpen((o) => !o)}
+              aria-expanded={drawerOpen}
             >
-              <strong>{lang === "en" ? "Demo Mode" : "وضع التجربة"}</strong>
-              <span>{lang === "en" ? "No API key needed" : "بدون مفتاح"}</span>
+              <span className="engine-dot" />
+              <span>
+                {demoMode
+                  ? lang === "en" ? "Demo Mode" : "وضع التجربة"
+                  : currentKey.trim()
+                    ? `${currentMeta.name} · ${model.split("/").pop()}`
+                    : lang === "en" ? `Connect ${currentMeta.name} Key` : `اربط مفتاح ${currentMeta.name}`}
+              </span>
+              <span className="engine-chev">{drawerOpen ? "▲" : "▼"}</span>
             </button>
+
+            <div className="toggle" role="group" aria-label="Language">
+              <button className={lang === "en" ? "is-on" : ""} onClick={() => setLang("en")}>EN</button>
+              <button className={lang === "ar" ? "is-on" : ""} onClick={() => setLang("ar")}>مصري</button>
+            </div>
           </div>
+        </div>
+      </header>
 
-          {!demoMode ? (
-            <>
-              <div className="cvr-keyrow">
-                <div className="cvr-keyrow__info">
-                  <strong>
-                    {lang === "en"
-                      ? `Need a ${currentMeta.name} API key?`
-                      : `معكش مفتاح ${currentMeta.name}؟`}
-                  </strong>
-                  <small>{currentMeta.hint[lang]}</small>
+      <main className="studio-main">
+        {drawerOpen && (
+          <section className="byok-drawer" aria-label="AI Provider Settings">
+            <div className="byok-tabs" role="group" aria-label="LLM Providers">
+              {PROVIDERS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`byok-tab ${!demoMode && provider === p.id ? "is-on" : ""}`}
+                  onClick={() => selectProvider(p.id)}
+                >
+                  <strong>{p.name}</strong>
+                  <span>{p.badge[lang]}</span>
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`byok-tab ${demoMode ? "is-on" : ""}`}
+                onClick={() => {
+                  setDemoMode(true);
+                  setError("");
+                }}
+              >
+                <strong>{lang === "en" ? "Demo Mode" : "وضع التجربة"}</strong>
+                <span>{lang === "en" ? "No API key" : "بدون مفتاح"}</span>
+              </button>
+            </div>
+
+            {!demoMode ? (
+              <>
+                <div className="byok-cta">
+                  <div>
+                    <strong>
+                      {lang === "en"
+                        ? `Get your ${currentMeta.name} API key in 30 seconds`
+                        : `هات مفتاح ${currentMeta.name} في 30 ثانية`}
+                    </strong>
+                    <small>{currentMeta.hint[lang]}</small>
+                  </div>
+                  <a className="s-primary" href={currentMeta.keyUrl} target="_blank" rel="noreferrer">
+                    {lang === "en" ? `Get ${currentMeta.name} Key ↗` : `صفحة مفاتيح ${currentMeta.name} ↗`}
+                  </a>
                 </div>
-                <a className="btn btn--yes" href={currentMeta.keyUrl} target="_blank" rel="noreferrer">
-                  {lang === "en" ? `Get ${currentMeta.name} Key ↗` : `هات مفتاح ${currentMeta.name} ↗`}
-                </a>
-              </div>
 
-              <div className="cvr-keyinputs">
-                <div className="cvr-field">
-                  <label htmlFor="api-key-input">
-                    {lang === "en" ? `${currentMeta.name} API Key` : `مفتاح ${currentMeta.name}`}
-                  </label>
-                  <div className="cvr-inputwrap">
-                    <input
-                      id="api-key-input"
-                      className="cvr-input"
-                      type={showKey ? "text" : "password"}
-                      placeholder={currentMeta.keyPlaceholder}
-                      value={currentKey}
-                      onChange={(e) => updateKey(e.target.value)}
-                      autoComplete="off"
-                    />
-                    <button type="button" className="btn btn--sm" onClick={() => setShowKey((s) => !s)}>
-                      {showKey ? (lang === "en" ? "Hide" : "إخفاء") : (lang === "en" ? "Show" : "إظهار")}
-                    </button>
-                    {currentKey && (
-                      <button type="button" className="btn btn--sm" onClick={() => updateKey("")}>
-                        {lang === "en" ? "Clear" : "مسح"}
+                <div className="byok-fields">
+                  <div className="s-field">
+                    <div className="s-field__top">
+                      <label htmlFor="api-key-input">
+                        {lang === "en" ? `${currentMeta.name} API Key` : `مفتاح ${currentMeta.name}`}
+                      </label>
+                      {modelState === "loading" && (
+                        <span className="s-status">{lang === "en" ? "Checking key & loading models…" : "جاري فحص المفتاح…"}</span>
+                      )}
+                      {modelState === "ready" && (
+                        <span className="s-status is-ok">
+                          {lang === "en" ? `✓ ${modelNotice} models available` : `✓ ${modelNotice} موديل متاح`}
+                        </span>
+                      )}
+                      {modelState === "error" && (
+                        <span className="s-status is-err">{modelNotice}</span>
+                      )}
+                    </div>
+                    <div className="s-inputrow">
+                      <input
+                        id="api-key-input"
+                        className="s-input"
+                        type={showKey ? "text" : "password"}
+                        placeholder={currentMeta.keyPlaceholder}
+                        value={currentKey}
+                        onChange={(e) => updateKey(e.target.value)}
+                        autoComplete="off"
+                      />
+                      <button
+                        type="button"
+                        className="s-iconbtn"
+                        onClick={() => setShowKey((s) => !s)}
+                        aria-label={showKey ? "Hide key" : "Show key"}
+                      >
+                        <IconEye off={showKey} />
                       </button>
-                    )}
+                      {currentKey && (
+                        <button type="button" className="s-iconbtn" onClick={() => updateKey("")}>
+                          {lang === "en" ? "Clear" : "مسح"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="s-field">
+                    <div className="s-field__top">
+                      <label htmlFor="model-select">{lang === "en" ? "Model" : "الموديل"}</label>
+                      <button
+                        type="button"
+                        className="s-linkbtn"
+                        onClick={() => setCustomModel((v) => !v)}
+                      >
+                        {customModel
+                          ? lang === "en" ? "Use list" : "اختار من القائمة"
+                          : lang === "en" ? "Type custom ID" : "اكتب اسم موديل"}
+                      </button>
+                    </div>
+                    <div className="s-inputrow">
+                      {customModel ? (
+                        <input
+                          id="model-select"
+                          className="s-input"
+                          value={model}
+                          onChange={(e) => setModel(e.target.value)}
+                          placeholder="e.g. llama-3.1-8b-instant"
+                        />
+                      ) : (
+                        <select
+                          id="model-select"
+                          className="s-select"
+                          value={modelOptions.includes(model) ? model : modelOptions[0]}
+                          onChange={(e) => setModel(e.target.value)}
+                        >
+                          {modelOptions.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        className="s-iconbtn"
+                        disabled={modelState === "loading" || (!currentKey.trim() && provider !== "openrouter")}
+                        onClick={() => void refreshModels(provider, currentKey)}
+                        title={lang === "en" ? "Refresh available models" : "تحديث الموديلات المتاحة"}
+                      >
+                        ↻
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                <div className="cvr-field">
-                  <label htmlFor="model-select">{lang === "en" ? "Model" : "الموديل"}</label>
-                  <select
-                    id="model-select"
-                    className="cvr-select"
-                    value={currentMeta.models.includes(model) ? model : "__custom__"}
-                    onChange={(e) => {
-                      if (e.target.value !== "__custom__") setModel(e.target.value);
-                    }}
-                  >
-                    {currentMeta.models.map((m) => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </select>
+                <div className="byok-foot">
+                  <span>
+                    {lang === "en"
+                      ? `Stored in sessionStorage only · Sent directly to ${currentMeta.name}. Auto-fallback enabled if a model returns 404.`
+                      : `المفتاح محفوظ في sessionStorage فقط · يُرسل مباشرة لـ ${currentMeta.name} مع تبديل تلقائي لو موديل غير متاح.`}
+                  </span>
                 </div>
+              </>
+            ) : (
+              <div className="byok-foot">
+                <span>
+                  {lang === "en"
+                    ? "Offline Demo Mode active: runs the full 6-node pipeline & deterministic ATS scorer locally without any API key."
+                    : "وضع التجربة المحلي شغّال: يشغّل مراحل الوكيل الستة وحساب ATS بدون الحاجة لمفتاح API."}
+                </span>
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="studio-grid">
+          {/* العمود الأيسر: المحرر ورفع الملف */}
+          <section className="pane pane--left">
+            <div className="pane__bar">
+              <div className="seg-tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputTab === "cv"}
+                  className={`seg-tab ${inputTab === "cv" ? "is-on" : ""}`}
+                  onClick={() => setInputTab("cv")}
+                >
+                  <span>{lang === "en" ? "Resume / CV" : "السيرة الذاتية"}</span>
+                  {cvText.trim().length > 0 && <span className="seg-dot" />}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={inputTab === "jd"}
+                  className={`seg-tab ${inputTab === "jd" ? "is-on" : ""}`}
+                  onClick={() => setInputTab("jd")}
+                >
+                  <span>{lang === "en" ? "Target Job (Optional)" : "الوصف الوظيفي"}</span>
+                  {jdText.trim().length > 0 && <span className="seg-dot" />}
+                </button>
               </div>
 
-              <p className="cvr-privacy">
-                🔒{" "}
-                {lang === "en"
-                  ? `Your key stays in browser sessionStorage and is sent directly from your browser to ${currentMeta.name} — never stored on any server.`
-                  : `مفتاحك محفوظ في sessionStorage بالمتصفح فقط وبيتبعت مباشرة من جهازك لـ ${currentMeta.name} من غير أي سيرفر وسيط.`}
-              </p>
-            </>
-          ) : (
-            <p className="cvr-privacy">
-              ⚡{" "}
-              {lang === "en"
-                ? "Demo Mode active: simulates the 6-node workflow & deterministic ATS scorer locally without calling an external LLM."
-                : "وضع التجربة شغّال: بيحاكي خطوات الوكيل الستة وحساب ATS محلياً بدون الحاجة لمفتاح API."}
-            </p>
-          )}
-        </section>
+              <div className="s-inputrow">
+                <button
+                  type="button"
+                  className="s-iconbtn"
+                  onClick={() => {
+                    setCvText(SAMPLE_CV);
+                    setInputTab("cv");
+                  }}
+                >
+                  {lang === "en" ? "Sample CV" : "CV تجريبي"}
+                </button>
+                <button
+                  type="button"
+                  className="s-iconbtn"
+                  onClick={() => {
+                    setJdText(SAMPLE_JD);
+                    setInputTab("jd");
+                  }}
+                >
+                  {lang === "en" ? "Sample JD" : "JD تجريبي"}
+                </button>
+              </div>
+            </div>
 
-        {/* 2) إدخال الـCV والـJD */}
-        <section className="cvr-panel">
-          <div className="cvr-panel__head">
-            <h2>{lang === "en" ? "2. Upload or Paste CV (+ Optional Job Description)" : "2. ارفع أو الصق الـCV (+ الوصف الوظيفي اختياري)"}</h2>
-          </div>
+            <div className="pane__body">
+              {inputTab === "cv" ? (
+                <>
+                  <div
+                    className={`dropzone ${dragging ? "is-drag" : ""}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setDragging(true);
+                    }}
+                    onDragLeave={() => setDragging(false)}
+                    onDrop={handleDrop}
+                  >
+                    <div className="dropzone__left">
+                      <IconUpload />
+                      <span>
+                        {parsingFile
+                          ? lang === "ar" ? "جاري قراءة الـPDF…" : "Extracting PDF text…"
+                          : fileName
+                            ? fileName
+                            : lang === "en"
+                              ? "Drop .PDF, .TXT, or .MD here — or paste below"
+                              : "اسحب ملف .PDF أو .TXT هنا — أو الصق النص تحت"}
+                      </span>
+                    </div>
+                    <label className="s-iconbtn" style={{ cursor: "pointer" }}>
+                      {lang === "en" ? "Browse File" : "اختار ملف"}
+                      <input type="file" accept=".pdf,.txt,.md" onChange={handleFile} />
+                    </label>
+                  </div>
 
-          <div className="cvr-drop">
-            <span>
-              {parsingFile
-                ? lang === "ar" ? "جاري قراءة الـPDF…" : "Extracting PDF text…"
-                : fileName
-                  ? `📄 ${fileName}`
-                  : lang === "en"
-                    ? "Upload .PDF, .TXT, or .MD — or paste text below"
-                    : "ارفع ملف .PDF أو .TXT أو .MD — أو الصق النص تحت"}
-            </span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <label className="btn btn--sm">
-                {lang === "en" ? "Choose File" : "اختار ملف"}
-                <input type="file" accept=".pdf,.txt,.md" onChange={handleFile} />
-              </label>
-              <button type="button" className="btn btn--sm" onClick={() => setCvText(SAMPLE_CV)}>
-                {lang === "en" ? "Load Sample CV" : "تحميل CV تجريبي"}
+                  <textarea
+                    id="cv-text"
+                    className="editor"
+                    value={cvText}
+                    onChange={(e) => setCvText(e.target.value)}
+                    placeholder={
+                      lang === "en"
+                        ? "Paste your resume text here, upload a PDF above, or click 'Sample CV'…"
+                        : "الصق نص الـCV هنا، أو ارفع ملف PDF، أو اضغط «CV تجريبي»…"
+                    }
+                  />
+                </>
+              ) : (
+                <textarea
+                  id="jd-text"
+                  className="editor"
+                  value={jdText}
+                  onChange={(e) => setJdText(e.target.value)}
+                  placeholder={
+                    lang === "en"
+                      ? "Paste the target Job Description here to match required skills & ATS keywords…"
+                      : "الصق الوصف الوظيفي هنا لمطابقة المهارات والكلمات المفتاحية…"
+                  }
+                />
+              )}
+
+              {error && <div className="s-err" role="alert">{error}</div>}
+            </div>
+
+            <div className="pane__foot">
+              <span className="pane__meta">
+                {livePreviewATS.wordCount} {lang === "en" ? "words" : "كلمة"} · {liveBulletsCount}{" "}
+                {lang === "en" ? "bullets" : "نقطة"} · {livePreviewATS.sectionsFound.length}/5{" "}
+                {lang === "en" ? "sections" : "أقسام"}
+              </span>
+              <button
+                type="button"
+                className="s-primary"
+                disabled={busy || parsingFile}
+                onClick={startAnalysis}
+              >
+                {busy && <span className="spin" aria-hidden="true" />}
+                <span>
+                  {busy
+                    ? lang === "en" ? "Running Agent…" : "جاري التحليل…"
+                    : lang === "en" ? "Analyze CV →" : "تحليل الـCV ←"}
+                </span>
               </button>
-              <button type="button" className="btn btn--sm" onClick={() => setJdText(SAMPLE_JD)}>
-                {lang === "en" ? "Load Sample JD" : "تحميل JD تجريبي"}
-              </button>
             </div>
-          </div>
+          </section>
 
-          <div className="cvr-io-grid">
-            <div className="cvr-field">
-              <label htmlFor="cv-text">{lang === "en" ? "CV Text *" : "نص السيرة الذاتية *"}</label>
-              <textarea
-                id="cv-text"
-                className="cvr-textarea"
-                value={cvText}
-                onChange={(e) => setCvText(e.target.value)}
-                placeholder={lang === "en" ? "Paste your resume text here…" : "الصق نص الـCV هنا…"}
-              />
-            </div>
-
-            <div className="cvr-field">
-              <label htmlFor="jd-text">{lang === "en" ? "Target Job Description (Optional)" : "الوصف الوظيفي المستهدف (اختياري)"}</label>
-              <textarea
-                id="jd-text"
-                className="cvr-textarea cvr-textarea--jd"
-                value={jdText}
-                onChange={(e) => setJdText(e.target.value)}
-                placeholder={lang === "en" ? "Paste JD to match required keywords…" : "الصق متطلبات الوظيفة لمطابقة الكلمات المفتاحية…"}
-              />
-            </div>
-          </div>
-
-          {error && <div className="cvr-err" role="alert">{error}</div>}
-
-          <div className="cvr-actions">
-            <span className="pill">
-              {lang === "en" ? "Zero-Hallucination Rule: verified_facts enforced" : "قاعدة منع الهلوسة: الالتزام بالحقائق المؤكدة"}
-            </span>
-            <button type="button" className="btn btn--yes" disabled={busy || parsingFile} onClick={startAnalysis}>
-              {busy
-                ? lang === "en" ? "Running Agent…" : "جاري التشغيل…"
-                : lang === "en" ? "Analyze CV →" : "حلّل الـCV ←"}
-            </button>
-          </div>
-        </section>
-
-        {/* 3) شريط مراحل الـAgent */}
-        {agent && (
-          <section className="cvr-panel">
-            <div className="cvr-panel__head">
-              <h2>{lang === "en" ? "3. Agent Graph Progress" : "3. تقدم مراحل الوكيل"}</h2>
-              {agent.revisionCount > 0 && (
-                <span className="pill">
-                  {lang === "en" ? `Critic Loop: ${agent.revisionCount}/3` : `مراجعة المدقق: ${agent.revisionCount}/3`}
+          {/* العمود الأيمن: التقييم الحي والنتائج */}
+          <section className="pane pane--right">
+            <div className="pane__bar">
+              <strong style={{ fontSize: "13px" }}>
+                {hasResults
+                  ? lang === "en" ? "Optimization Results" : "نتائج التحسين"
+                  : isWaitingHitl
+                    ? lang === "en" ? "Human-in-the-Loop Pause" : "توقف لأسئلة التوضيح"
+                    : agent
+                      ? lang === "en" ? "Agent Running" : "الوكيل يعمل"
+                      : lang === "en" ? "Live ATS Preview" : "معاينة ATS الفورية"}
+              </strong>
+              {hasResults && lastCritic && (
+                <span className={`redpen__badge ${lastCritic.passed ? "is-ok" : "is-warn"}`} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                  <IconShield />
+                  <span>
+                    {lastCritic.passed
+                      ? lang === "en" ? "Critic Verified" : "تم التدقيق"
+                      : lang === "en" ? `Rev ${agent?.revisionCount}/3` : `مراجعة ${agent?.revisionCount}/3`}
+                  </span>
                 </span>
               )}
             </div>
 
-            <div className="cvr-nodes">
-              {NODE_META.map((n) => {
-                const st = nodeStatuses[n.id];
-                return (
-                  <div key={n.id} className={`cvr-node is-${st}`}>
-                    <strong>{n.label[lang]}</strong>
-                    <span>{STATUS_LABEL[st][lang]}</span>
+            <div className="pane__body">
+              {/* شريط مراحل الـAgent دائماً مرئي */}
+              <div className="steps-strip">
+                {NODE_META.map((n) => {
+                  const st = nodeStatuses[n.id];
+                  return (
+                    <div key={n.id} className={`step-chip is-${st}`}>
+                      <strong>{n.label[lang]}</strong>
+                      <span>{STATUS_LABEL[st][lang]}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* عداد ATS (مباشر قبل التشغيل أو قبل/بعد بعد النتائج) */}
+              {(!agent || hasResults) && (
+                <div className="gauge-card">
+                  <ScoreGauge
+                    score={activeScore}
+                    label={hasResults ? "AFTER" : "LIVE ATS"}
+                  />
+                  <div className="bars">
+                    {hasResults && agent?.atsBefore && agent?.atsAfter && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                          {lang === "en" ? `Before: ${agent.atsBefore.score}/100` : `قبل: ${agent.atsBefore.score}/100`}
+                        </span>
+                        <span className="delta-pill">
+                          {agent.atsAfter.score >= agent.atsBefore.score
+                            ? `+${agent.atsAfter.score - agent.atsBefore.score} pts`
+                            : `${agent.atsAfter.score - agent.atsBefore.score} pts`}
+                        </span>
+                      </div>
+                    )}
+                    <div className="bar-row">
+                      <div className="bar-row__top">
+                        <span>{lang === "en" ? "Strong Action Verbs" : "أفعال القوة"}</span>
+                        <b>{(hasResults ? agent?.atsAfter?.actionVerbPct : livePreviewATS.actionVerbPct) ?? 0}%</b>
+                      </div>
+                      <div className="bar-track">
+                        <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.actionVerbPct : livePreviewATS.actionVerbPct) ?? 0}%` }} />
+                      </div>
+                    </div>
+                    <div className="bar-row">
+                      <div className="bar-row__top">
+                        <span>{lang === "en" ? "Quantified Impact" : "الإنجازات بالأرقام"}</span>
+                        <b>{(hasResults ? agent?.atsAfter?.quantifiedPct : livePreviewATS.quantifiedPct) ?? 0}%</b>
+                      </div>
+                      <div className="bar-track">
+                        <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.quantifiedPct : livePreviewATS.quantifiedPct) ?? 0}%` }} />
+                      </div>
+                    </div>
+                    {(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) !== null && (
+                      <div className="bar-row">
+                        <div className="bar-row__top">
+                          <span>{lang === "en" ? "JD Keyword Match" : "تطابق الوظيفة"}</span>
+                          <b>{(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) ?? 0}%</b>
+                        </div>
+                        <div className="bar-track">
+                          <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) ?? 0}%` }} />
+                        </div>
+                      </div>
+                    )}
                   </div>
-                );
-              })}
-            </div>
-
-            <details className="cvr-audit">
-              <summary>
-                {lang === "en"
-                  ? `Verified Facts (${agent.verifiedFacts.length}) & Deterministic ATS Issues (${agent.atsBefore?.issues.length ?? 0})`
-                  : `الحقائق المؤكدة (${agent.verifiedFacts.length}) وملاحظات ATS (${agent.atsBefore?.issues.length ?? 0})`}
-              </summary>
-              <ul>
-                {agent.atsBefore?.issues.map((iss) => (
-                  <li key={iss}>ATS: {iss}</li>
-                ))}
-                {agent.verifiedFacts.map((f, idx) => (
-                  <li key={idx}>✓ {f}</li>
-                ))}
-              </ul>
-            </details>
-          </section>
-        )}
-
-        {/* 4) أسئلة التوضيح (Human-in-the-Loop) */}
-        {agent && isWaitingHitl && (
-          <section className="cvr-panel cvr-hitl">
-            <div className="cvr-panel__head">
-              <h2>
-                {lang === "en"
-                  ? "4. Human-in-the-Loop: Quick Clarifying Questions"
-                  : "4. أسئلة سريعة قبل التعديل (منع الهلوسة)"}
-              </h2>
-            </div>
-            <p style={{ color: "var(--muted)", fontSize: "13.5px" }}>
-              {lang === "en"
-                ? "The Optimizer won't invent metrics. Share real numbers/tools below (or leave blank to keep only verb & clarity improvements):"
-                : "الوكيل ممنوع يخترع أرقام. ضيف الأرقام أو التفاصيل الحقيقية هنا (أو سيبها فاضية لتحسين الصياغة فقط):"}
-            </p>
-
-            {agent.clarifyingQuestions.map((q) => (
-              <div key={q.id} className="cvr-qcard">
-                <small>{q.bulletText}</small>
-                <p>{q.question}</p>
-                <input
-                  className="cvr-input"
-                  value={answers[q.id] ?? ""}
-                  onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                  placeholder={lang === "en" ? "e.g. YOLOv8, reduced latency by 35%, 200+ daily users…" : "مثال: استخدمت YOLOv8، قلّلت الزمن 35%…"}
-                />
-              </div>
-            ))}
-
-            <div className="cvr-actions">
-              <span />
-              <button type="button" className="btn btn--yes" disabled={busy} onClick={resumeWithAnswers}>
-                {busy
-                  ? lang === "en" ? "Optimizing & Verifying…" : "جاري الصياغة والتدقيق…"
-                  : lang === "en" ? "Resume & Optimize →" : "كمّل وحسّن الـCV ←"}
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* 5) النتائج والمقارنة */}
-        {agent && hasResults && agent.atsBefore && agent.atsAfter && (
-          <>
-            <section className="cvr-panel">
-              <div className="cvr-panel__head">
-                <h2>{lang === "en" ? "5. ATS Score & Anti-Hallucination Diff" : "5. نتيجة الـATS ومقارنة التعديلات"}</h2>
-                {lastCritic && (
-                  <span className={`redpen__badge ${lastCritic.passed ? "is-ok" : "is-warn"}`}>
-                    {lastCritic.passed
-                      ? lang === "en" ? "✓ Critic Verified (No Hallucinations)" : "✓ تم التدقيق (بدون هلوسة)"
-                      : lang === "en" ? "⚠ Max Revisions Reached" : "⚠ وصل لأقصى عدد مراجعات"}
-                  </span>
-                )}
-              </div>
-
-              <div className="cvr-scores">
-                <div className="cvr-stat">
-                  <small>{lang === "en" ? "ATS Score" : "تقييم ATS"}</small>
-                  <strong>{agent.atsBefore.score} → {agent.atsAfter.score}</strong>
-                  <span>{agent.atsAfter.score >= agent.atsBefore.score ? `+${agent.atsAfter.score - agent.atsBefore.score} pts` : ""}</span>
                 </div>
-                <div className="cvr-stat">
-                  <small>{lang === "en" ? "Action Verbs" : "أفعال القوة"}</small>
-                  <strong>{agent.atsBefore.actionVerbPct}% → {agent.atsAfter.actionVerbPct}%</strong>
-                  <span>{agent.atsAfter.bulletCount} bullets</span>
-                </div>
-                <div className="cvr-stat">
-                  <small>{lang === "en" ? "Quantified Bullets" : "النقاط بالأرقام"}</small>
-                  <strong>{agent.atsBefore.quantifiedPct}% → {agent.atsAfter.quantifiedPct}%</strong>
-                  <span>{agent.atsAfter.estimatedPages} page(s)</span>
-                </div>
-                <div className="cvr-stat">
-                  <small>{lang === "en" ? "JD Keyword Match" : "تطابق الوظيفة"}</small>
-                  <strong>
-                    {agent.atsAfter.keywordMatchPct !== null
-                      ? `${agent.atsBefore.keywordMatchPct ?? 0}% → ${agent.atsAfter.keywordMatchPct}%`
-                      : "N/A"}
-                  </strong>
-                  <span>
-                    {agent.atsAfter.missingKeywords.length > 0
-                      ? `${agent.atsAfter.missingKeywords.length} missing`
-                      : lang === "en" ? "Optional JD" : "بدون JD"}
-                  </span>
-                </div>
-              </div>
-
-              {lastCritic?.notes && (
-                <p style={{ fontSize: "13px", color: "var(--muted)" }}>🛡 {lastCritic.notes}</p>
               )}
 
-              <div className="cvr-diffs">
-                {agent.diffs.map((d) => (
-                  <article key={d.bulletId} className={`cvr-diff ${d.accepted ? "" : "is-rejected"}`}>
-                    <div className="cvr-diff__head">
-                      <span className="pill">{d.section} · {d.bulletId}</span>
-                      <button
-                        type="button"
-                        className={`btn btn--sm ${d.accepted ? "btn--yes" : ""}`}
-                        onClick={() => toggleDiff(d.bulletId)}
-                      >
-                        {d.accepted
-                          ? lang === "en" ? "✓ Accepted" : "✓ مقبول"
-                          : lang === "en" ? "✕ Rejected (Keep Original)" : "✕ مرفوض (الأصل)"}
-                      </button>
+              {/* حالة قبل التشغيل: ملاحظات فورية */}
+              {!agent && (
+                <div className="tips-list">
+                  {cvText.trim().length < 20 ? (
+                    <div className="tip-item">
+                      {lang === "en"
+                        ? "Paste your CV on the left (or click 'Sample CV') to see live ATS diagnostics, then run the 6-node agent."
+                        : "الصق الـCV على اليمين (أو اضغط «CV تجريبي») لمشاهدة تحليل ATS المباشر، وبعدها شغّل الوكيل."}
                     </div>
-                    <div className="cvr-diff__cols">
-                      <div className="cvr-before">{d.before}</div>
-                      <div className="cvr-after">{d.after}</div>
+                  ) : livePreviewATS.issues.length > 0 ? (
+                    livePreviewATS.issues.slice(0, 4).map((iss) => (
+                      <div key={iss} className="tip-item">• {iss}</div>
+                    ))
+                  ) : (
+                    <div className="tip-item" style={{ color: "#7cffb2" }}>
+                      {lang === "en"
+                        ? "Structure looks solid! Run the agent to sharpen bullets with XYZ framing."
+                        : "هيكلة السيرة ممتازة! شغّل الوكيل لتحسين الصياغة بأسلوب XYZ."}
                     </div>
-                    <p className="cvr-diff__why">{d.reason}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-
-            <section className="cvr-panel cvr-panel--preview">
-              <div className="cvr-panel__head">
-                <h2>{lang === "en" ? "Final Assembled CV" : "النسخة النهائية للـCV"}</h2>
-                <div className="cvr-actions">
-                  <button type="button" className="btn btn--sm btn--yes" onClick={copyFinal}>
-                    {copied ? (lang === "en" ? "Copied ✓" : "تم النسخ ✓") : (lang === "en" ? "Copy Text" : "نسخ النص")}
-                  </button>
-                  <button type="button" className="btn btn--sm" onClick={downloadTxt}>
-                    {lang === "en" ? "Download .txt" : "تنزيل .txt"}
-                  </button>
-                  <button type="button" className="btn btn--sm" onClick={() => window.print()}>
-                    {lang === "en" ? "Print / Save PDF" : "طباعة / حفظ PDF"}
-                  </button>
+                  )}
                 </div>
-              </div>
-              <pre className="cvr-preview" dir="ltr">{finalCvText}</pre>
-            </section>
-          </>
-        )}
-      </div>
+              )}
+
+              {/* حالة HITL: أسئلة التوضيح */}
+              {agent && isWaitingHitl && (
+                <div className="hitl-box">
+                  <h3>
+                    {lang === "en"
+                      ? "Quick Clarifying Questions (Zero-Hallucination)"
+                      : "أسئلة توضيح سريعة (لمنع الهلوسة)"}
+                  </h3>
+                  <p style={{ fontSize: 12.5, color: "#cbd5e1", lineHeight: 1.5 }}>
+                    {lang === "en"
+                      ? "Share real tools or numbers below so the Optimizer only uses verified facts:"
+                      : "ضيف الأرقام أو الأدوات الحقيقية هنا عشان الوكيل يلتزم بالحقائق المؤكدة فقط:"}
+                  </p>
+                  {agent.clarifyingQuestions.map((q) => (
+                    <div key={q.id} className="hitl-q">
+                      <small>{q.bulletText}</small>
+                      <p>{q.question}</p>
+                      <input
+                        className="s-input"
+                        value={answers[q.id] ?? ""}
+                        onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                        placeholder={lang === "en" ? "e.g. YOLOv8, reduced latency by 35%…" : "مثال: استخدمت YOLOv8، قلّلت الزمن 35%…"}
+                      />
+                    </div>
+                  ))}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <button type="button" className="s-iconbtn" disabled={busy} onClick={() => void resumeWithAnswers(true)}>
+                      {lang === "en" ? "Skip & Rewrite" : "تخطي وإعادة الصياغة"}
+                    </button>
+                    <button type="button" className="s-primary" disabled={busy} onClick={() => void resumeWithAnswers(false)}>
+                      {busy && <span className="spin" aria-hidden="true" />}
+                      <span>{lang === "en" ? "Resume & Optimize →" : "تطبيق وتحسين الـCV ←"}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* تبويبات النتائج الثلاثة */}
+              {hasResults && agent && (
+                <>
+                  <div className="seg-tabs" role="tablist">
+                    <button
+                      type="button"
+                      className={`seg-tab ${outputTab === "diffs" ? "is-on" : ""}`}
+                      onClick={() => setOutputTab("diffs")}
+                    >
+                      {lang === "en" ? `Diffs (${agent.diffs.length})` : `التعديلات (${agent.diffs.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-tab ${outputTab === "final" ? "is-on" : ""}`}
+                      onClick={() => setOutputTab("final")}
+                    >
+                      {lang === "en" ? "Final CV" : "النسخة النهائية"}
+                    </button>
+                    <button
+                      type="button"
+                      className={`seg-tab ${outputTab === "audit" ? "is-on" : ""}`}
+                      onClick={() => setOutputTab("audit")}
+                    >
+                      {lang === "en" ? "Audit Log" : "سجل التدقيق"}
+                    </button>
+                  </div>
+
+                  {outputTab === "diffs" && (
+                    <div className="diff-list">
+                      {agent.diffs.map((d) => (
+                        <article key={d.bulletId} className={`diff-card ${d.accepted ? "" : "is-off"}`}>
+                          <div className="diff-card__top">
+                            <span className="pill">{d.section}</span>
+                            <button
+                              type="button"
+                              className={d.accepted ? "s-primary" : "s-iconbtn"}
+                              style={{ padding: "5px 11px", fontSize: 11.5 }}
+                              onClick={() => toggleDiff(d.bulletId)}
+                            >
+                              {d.accepted
+                                ? lang === "en" ? "✓ Accepted" : "✓ مقبول"
+                                : lang === "en" ? "Keep Original" : "إبقاء الأصل"}
+                            </button>
+                          </div>
+                          <div className="diff-before">{d.before}</div>
+                          <div className="diff-after">{d.after}</div>
+                          <p className="diff-why">{d.reason}</p>
+                        </article>
+                      ))}
+                    </div>
+                  )}
+
+                  {outputTab === "final" && (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                      <div className="paper-toolbar">
+                        <span className="pane__meta">
+                          {lang === "en" ? "ATS-friendly plain layout" : "تنسيق نظيف متوافق مع ATS"}
+                        </span>
+                        <div className="s-inputrow">
+                          <button type="button" className="s-primary" style={{ padding: "7px 12px", fontSize: 12 }} onClick={copyFinal}>
+                            {copied ? (lang === "en" ? "Copied ✓" : "تم النسخ ✓") : (lang === "en" ? "Copy" : "نسخ")}
+                          </button>
+                          <button type="button" className="s-iconbtn" onClick={downloadTxt}>
+                            {lang === "en" ? "Download .txt" : "تنزيل .txt"}
+                          </button>
+                          <button type="button" className="s-iconbtn" onClick={() => window.print()}>
+                            {lang === "en" ? "Save PDF" : "حفظ PDF"}
+                          </button>
+                        </div>
+                      </div>
+                      <pre className="paper-sheet" dir="ltr">{finalCvText}</pre>
+                    </div>
+                  )}
+
+                  {outputTab === "audit" && (
+                    <div className="tips-list">
+                      {lastCritic?.notes && (
+                        <div className="tip-item" style={{ borderColor: "rgba(124,255,178,0.35)", color: "#dcfce7" }}>
+                          <strong>{lang === "en" ? "Critic Verdict: " : "تقرير المدقق: "}</strong>
+                          {lastCritic.notes}
+                        </div>
+                      )}
+                      {agent.atsBefore?.issues.map((iss) => (
+                        <div key={iss} className="tip-item">ATS: {iss}</div>
+                      ))}
+                      {agent.verifiedFacts.map((f, i) => (
+                        <div key={i} className="tip-item">✓ {f}</div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
     </div>
   );
 }

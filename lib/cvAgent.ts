@@ -154,7 +154,8 @@ export async function runPhaseOne(
   rawJdText: string,
   cfg: ProviderConfig,
   lang: Lang,
-  onUpdate: (s: AgentState) => void
+  onUpdate: (s: AgentState) => void,
+  onModelSwitch?: (model: string) => void
 ): Promise<AgentState> {
   let state: AgentState = {
     rawCvText,
@@ -227,7 +228,8 @@ Return JSON:
     const res = await callProviderJSON<{ parsedCv: ParsedCV; verifiedFacts: string[] }>(
       cfg,
       parserSys,
-      `RAW CV TEXT:\n${rawCvText}`
+      `RAW CV TEXT:\n${rawCvText}`,
+      onModelSwitch
     );
     const parsedCv: ParsedCV = {
       name: res.parsedCv?.name ?? "",
@@ -265,7 +267,12 @@ Return JSON:
   "niceToHaveSkills": ["string"],
   "coreResponsibilities": ["string"]
 }`;
-      const jdAnalysis = await callProviderJSON<JDAnalysis>(cfg, jdSys, `JOB DESCRIPTION:\n${rawJdText}`);
+      const jdAnalysis = await callProviderJSON<JDAnalysis>(
+        cfg,
+        jdSys,
+        `JOB DESCRIPTION:\n${rawJdText}`,
+        onModelSwitch
+      );
       emit({ jdAnalysis }, { jd_analyzer: "done" });
     }
   } else {
@@ -332,7 +339,8 @@ Return JSON:
         deterministicATS: atsBefore,
         parsedCv: state.parsedCv,
         jdAnalysis: state.jdAnalysis,
-      })
+      }),
+      onModelSwitch
     );
     const clarifyingQuestions = Array.isArray(evalRes.clarifyingQuestions)
       ? evalRes.clarifyingQuestions.slice(0, 4)
@@ -359,7 +367,8 @@ export async function runPhaseTwo(
   userAnswers: Record<string, string>,
   cfg: ProviderConfig,
   lang: Lang,
-  onUpdate: (s: AgentState) => void
+  onUpdate: (s: AgentState) => void,
+  onModelSwitch?: (model: string) => void
 ): Promise<AgentState> {
   let state = cloneState(prevState);
 
@@ -495,7 +504,8 @@ Return JSON:
         gapReport: state.gapReport,
         jdAnalysis: state.jdAnalysis,
         previousCriticFeedback: lastCritic,
-      })
+      }),
+      onModelSwitch
     );
 
     currentSummary = optRes.optimizedSummary || state.optimizedSummary;
@@ -525,7 +535,8 @@ Return JSON:
         verifiedFacts: state.verifiedFacts,
         optimizedSummary: currentSummary,
         diffs: currentDiffs.map((d) => ({ bulletId: d.bulletId, before: d.before, after: d.after })),
-      })
+      }),
+      onModelSwitch
     );
 
     lastCritic = {

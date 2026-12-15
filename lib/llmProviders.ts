@@ -120,7 +120,15 @@ export async function fetchProviderModels(provider: ProviderId, apiKey: string):
     const ids = (data.data ?? [])
       .filter((m) => m.active !== false && !blocked.test(m.id))
       .map((m) => m.id);
-    return rankByPreference(ids, ["llama-3.1", "gpt-oss-20b", "llama-3.3", "gpt-oss", "qwen", "gemma"]);
+    return rankByPreference(ids, [
+      "llama-3.1-8b-instant",
+      "llama-3.3-70b-versatile",
+      "llama-4",
+      "gpt-oss-20b",
+      "gpt-oss-120b",
+      "qwen",
+      "gemma",
+    ]);
   }
 
   if (provider === "gemini") {
@@ -228,7 +236,8 @@ async function sendOnce(
   model: string,
   systemPrompt: string,
   userPrompt: string,
-  useJsonFormat: boolean
+  useJsonFormat: boolean,
+  useReasoningLow = true
 ): Promise<Response> {
   const sys = useJsonFormat
     ? systemPrompt
@@ -245,7 +254,7 @@ async function sendOnce(
         generationConfig: {
           ...(useJsonFormat ? { responseMimeType: "application/json" } : {}),
           temperature: 0.2,
-          maxOutputTokens: 2400,
+          maxOutputTokens: 4096,
         },
       }),
     });
@@ -273,7 +282,8 @@ async function sendOnce(
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      max_tokens: 2400,
+      max_tokens: 4096,
+      ...(provider === "groq" && useReasoningLow && /gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
       ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: sys },
@@ -319,6 +329,7 @@ export async function callProviderJSON<T>(
   let cachedList: string[] | null = null;
   let waitedOnce = false;
   let jsonFormat = true;
+  let reasoningLow = true;
 
   const getPool = async (prov: ProviderId, apiKey: string): Promise<string[]> => {
     try {
@@ -331,13 +342,27 @@ export async function callProviderJSON<T>(
   };
 
   for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await sendOnce(cfg.provider, cfg.apiKey, cfg.model, systemPrompt, userPrompt, jsonFormat);
+    const res = await sendOnce(
+      cfg.provider,
+      cfg.apiKey,
+      cfg.model,
+      systemPrompt,
+      userPrompt,
+      jsonFormat,
+      reasoningLow
+    );
     if (res.ok) {
       hooks?.onStatus?.("");
       return parseResponse<T>(res, cfg.provider);
     }
 
     const bodyText = await res.clone().text();
+
+    // 0) لو رفض reasoning_effort -> نلغيه ونعيد فوراً
+    if (res.status === 400 && reasoningLow && /reasoning_effort/i.test(bodyText)) {
+      reasoningLow = false;
+      continue;
+    }
 
     // 1) رفض response_format أو json_validate_failed -> نستخرج failed_generation أو نعيد بدون json_object
     if (
@@ -377,6 +402,7 @@ export async function callProviderJSON<T>(
         hooks?.onModelSwitch?.(next, "404 fallback");
         hooks?.onStatus?.(`Switched model to ${next}`);
         jsonFormat = true;
+        reasoningLow = true;
         continue;
       }
     }
@@ -391,6 +417,7 @@ export async function callProviderJSON<T>(
         hooks?.onModelSwitch?.(altModel, "429 rate limit");
         hooks?.onStatus?.(`429 on model — rotated to ${altModel}`);
         jsonFormat = true;
+        reasoningLow = true;
         continue;
       }
 
@@ -414,6 +441,7 @@ export async function callProviderJSON<T>(
         hooks?.onProviderSwitch?.(nextProv, cfg.model);
         hooks?.onStatus?.(`Switched to backup provider ${getProviderMeta(nextProv).name} (${cfg.model})`);
         jsonFormat = true;
+        reasoningLow = true;
         continue;
       }
 

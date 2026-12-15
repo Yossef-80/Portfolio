@@ -170,6 +170,7 @@ export async function fetchProviderModels(provider: ProviderId, apiKey: string):
 
 function extractJSON<T>(raw: string): T {
   const cleaned = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .trim()
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
@@ -229,18 +230,22 @@ async function sendOnce(
   userPrompt: string,
   useJsonFormat: boolean
 ): Promise<Response> {
+  const sys = useJsonFormat
+    ? systemPrompt
+    : `${systemPrompt}\nReturn ONLY a single raw valid JSON object starting with { and ending with }. No markdown fences or extra text.`;
+
   if (provider === "gemini") {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
     return fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
+        systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
         generationConfig: {
           ...(useJsonFormat ? { responseMimeType: "application/json" } : {}),
           temperature: 0.2,
-          maxOutputTokens: 1400,
+          maxOutputTokens: 2400,
         },
       }),
     });
@@ -268,10 +273,10 @@ async function sendOnce(
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      max_tokens: 1400,
+      max_tokens: 2400,
       ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       messages: [
-        { role: "system", content: systemPrompt },
+        { role: "system", content: sys },
         { role: "user", content: userPrompt },
       ],
     }),
@@ -334,9 +339,27 @@ export async function callProviderJSON<T>(
 
     const bodyText = await res.clone().text();
 
-    // 1) رفض response_format -> نعيد فوراً بدونها
-    if (res.status === 400 && jsonFormat && /response_format|json_object|json mode|mime/i.test(bodyText)) {
+    // 1) رفض response_format أو json_validate_failed -> نستخرج failed_generation أو نعيد بدون json_object
+    if (
+      res.status === 400 &&
+      jsonFormat &&
+      /response_format|json_object|json mode|mime|failed to validate json|json_validate_failed|failed_generation/i.test(
+        bodyText
+      )
+    ) {
+      try {
+        const errJson = JSON.parse(bodyText) as { error?: { failed_generation?: string } };
+        const fg = errJson.error?.failed_generation;
+        if (fg) {
+          const recovered = extractJSON<T>(fg);
+          hooks?.onStatus?.("");
+          return recovered;
+        }
+      } catch {
+        // تعذّر استخراج failed_generation مباشرة -> نعيد الطلب بدون strict json_object
+      }
       jsonFormat = false;
+      hooks?.onStatus?.("JSON validation rejected — retrying cleanly…");
       continue;
     }
 

@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
@@ -399,11 +400,16 @@ export default function Portfolio() {
                 </div>
                 <div className="card__foot">
                   <small dir={dir}>✓ {f.fact[lang]}</small>
-                  {f.link && (
-                    <a className="card__link" href={f.link.href} target="_blank" rel="noreferrer">
-                      {f.link.label[lang]}
-                    </a>
-                  )}
+                  {f.link &&
+                    (f.link.href.startsWith("/") ? (
+                      <Link className="card__link" href={f.link.href}>
+                        {f.link.label[lang]}
+                      </Link>
+                    ) : (
+                      <a className="card__link" href={f.link.href} target="_blank" rel="noreferrer">
+                        {f.link.label[lang]}
+                      </a>
+                    ))}
                 </div>
               </div>
             </div>

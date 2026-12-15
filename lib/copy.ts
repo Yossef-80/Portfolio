@@ -112,6 +112,7 @@ export const films: Film[] = [
     fact: { en: "Built as a charity project.", ar: "معمولة كمشروع خيري" },
     colors: ["#7cffb2", "#ff6b6b"],
     stack: ["Streamlit", "Python", "Groq API", "Gemini API"],
+    link: { label: { en: "Try Live Agent →", ar: "جرّب الأداة لايف ←" }, href: "/cv-reviewer" },
   },
   {
     id: "business",

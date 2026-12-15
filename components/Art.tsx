@@ -1,6 +1,7 @@
 "use client";
 
 // رسومات SVG لكل فيلم — الخطوط اللي عليها className="draw" بتترسم لما الفيلم يظهر
+import Link from "next/link";
 import { useState } from "react";
 import { agents, jokes, sahm, type Lang } from "@/lib/copy";
 import { playClick } from "@/lib/sound";
@@ -359,11 +360,16 @@ export function SchoolArt({ lang }: { lang: Lang }) {
           </div>
         </div>
 
-        <p className="redpen__foot">
-          {lang === "en"
-            ? `♥ Free charity tool · Your ${provider} API key stays in your session`
-            : `♥ أداة خيرية مجانية · مفتاح ${provider} الخاص بيك بيفضل في جلستك فقط`}
-        </p>
+        <div className="card__foot">
+          <small className="redpen__foot">
+            {lang === "en"
+              ? `♥ Free charity tool · ${provider} BYOK`
+              : `♥ أداة خيرية مجانية · مفتاح ${provider}`}
+          </small>
+          <Link href="/cv-reviewer" className="card__link">
+            {lang === "en" ? "Open Full CV Agent →" : "افتح الأداة كاملة ←"}
+          </Link>
+        </div>
       </div>
     </div>
   );

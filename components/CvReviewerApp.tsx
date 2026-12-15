@@ -20,7 +20,7 @@ import {
   type NodeStatus,
 } from "@/lib/cvAgent";
 import { extractDocumentText } from "@/lib/docParser";
-import { fetchProviderModels, getProviderMeta, PROVIDERS, type ProviderId } from "@/lib/llmProviders";
+import { fetchProviderModels, getProviderMeta, PROVIDERS, type ProviderHooks, type ProviderId } from "@/lib/llmProviders";
 import "./cv-reviewer.css";
 
 interface HistoryEntry {
@@ -90,6 +90,7 @@ export default function CvReviewerApp() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [regenId, setRegenId] = useState<string | null>(null);
+  const [liveStatus, setLiveStatus] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -252,16 +253,25 @@ export default function CvReviewerApp() {
     if (file) void processFile(file);
   };
 
-  const onModelSwitch = (nextModel: string) => {
-    setModel(nextModel);
-    setLiveModels((prev) => {
-      const cur = prev[provider] ?? currentMeta.models;
-      return { ...prev, [provider]: cur.includes(nextModel) ? cur : [nextModel, ...cur] };
-    });
-  };
+  const makeHooks = (): ProviderHooks => ({
+    backupKeys: keys,
+    onStatus: (msg) => setLiveStatus(msg),
+    onModelSwitch: (nextModel) => {
+      setModel(nextModel);
+      setLiveModels((prev) => {
+        const cur = prev[provider] ?? currentMeta.models;
+        return { ...prev, [provider]: cur.includes(nextModel) ? cur : [nextModel, ...cur] };
+      });
+    },
+    onProviderSwitch: (nextProv, nextModel) => {
+      setProvider(nextProv);
+      setModel(nextModel);
+    },
+  });
 
   const startAnalysis = async () => {
     setError("");
+    setLiveStatus("");
     if (cvText.trim().length < 40) {
       setError(
         lang === "ar"
@@ -284,10 +294,11 @@ export default function CvReviewerApp() {
     setDrawerOpen(false);
     try {
       const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
-      const res = await runPhaseOne(cvText, jdText, cfg, lang, (next) => setAgent(next), onModelSwitch);
+      const hooks = makeHooks();
+      const res = await runPhaseOne(cvText, jdText, cfg, lang, (next) => setAgent(next), hooks);
       setAgent(res);
       if (res.clarifyingQuestions.length === 0) {
-        const finalRes = await runPhaseTwo(res, {}, cfg, lang, (next) => setAgent(next), onModelSwitch);
+        const finalRes = await runPhaseTwo(res, {}, cfg, lang, (next) => setAgent(next), hooks);
         setAgent(finalRes);
         saveToHistory(finalRes);
         setOutputTab("diffs");
@@ -295,6 +306,7 @@ export default function CvReviewerApp() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Analysis failed.");
     } finally {
+      setLiveStatus("");
       setBusy(false);
     }
   };
@@ -302,6 +314,7 @@ export default function CvReviewerApp() {
   const resumeWithAnswers = async (skip = false) => {
     if (!agent) return;
     setError("");
+    setLiveStatus("");
     setBusy(true);
     try {
       const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
@@ -311,7 +324,7 @@ export default function CvReviewerApp() {
         cfg,
         lang,
         (next) => setAgent(next),
-        onModelSwitch
+        makeHooks()
       );
       setAgent(finalRes);
       saveToHistory(finalRes);
@@ -319,6 +332,7 @@ export default function CvReviewerApp() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Optimization failed.");
     } finally {
+      setLiveStatus("");
       setBusy(false);
     }
   };
@@ -344,10 +358,11 @@ export default function CvReviewerApp() {
     const target = agent.diffs.find((d) => d.bulletId === bulletId);
     if (!target) return;
     setError("");
+    setLiveStatus("");
     setRegenId(bulletId);
     try {
       const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
-      const res = await regenerateBullet(target, tone, agent.verifiedFacts, cfg, lang, onModelSwitch);
+      const res = await regenerateBullet(target, tone, agent.verifiedFacts, cfg, lang, makeHooks());
       const nextDiffs = agent.diffs.map((d) =>
         d.bulletId === bulletId ? { ...d, after: res.after, reason: res.reason, accepted: true } : d
       );
@@ -355,6 +370,7 @@ export default function CvReviewerApp() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Regeneration failed.");
     } finally {
+      setLiveStatus("");
       setRegenId(null);
     }
   };
@@ -386,16 +402,46 @@ export default function CvReviewerApp() {
   const engineReady = demoMode || Boolean(currentKey.trim());
   const activeATS = hasResults && agent?.atsAfter ? agent.atsAfter : livePreviewATS;
 
-  // تجميع أقسام السيرة لورقة Harvard ATS PDF
+  // تجميع أقسام السيرة لورقة Harvard ATS PDF (بالعناوين والفترات الزمنية إن وُجدت)
   const resumeSections = useMemo(() => {
     if (!agent?.parsedCv) return [];
     const diffMap = new Map(agent.diffs.map((d) => [d.bulletId, d]));
-    const bySec = new Map<string, string[]>();
+    const bulletMap = new Map(agent.parsedCv.bullets.map((b) => [b.id, b]));
+    const bySec = new Map<string, { heading?: string; period?: string; items: string[] }[]>();
+
+    if (agent.parsedCv.groups && agent.parsedCv.groups.length > 0) {
+      const used = new Set<string>();
+      for (const g of agent.parsedCv.groups) {
+        const items = g.bulletIds
+          .map((id) => {
+            used.add(id);
+            const b = bulletMap.get(id);
+            if (!b) return "";
+            const d = diffMap.get(id);
+            return d && d.accepted ? d.after : b.original;
+          })
+          .filter(Boolean);
+        if (items.length === 0) continue;
+        const sec = g.section || "Experience";
+        bySec.set(sec, [...(bySec.get(sec) ?? []), { heading: g.heading, period: g.period, items }]);
+      }
+      for (const b of agent.parsedCv.bullets) {
+        if (used.has(b.id)) continue;
+        const d = diffMap.get(b.id);
+        const text = d && d.accepted ? d.after : b.original;
+        const sec = b.section || "Experience";
+        bySec.set(sec, [...(bySec.get(sec) ?? []), { items: [text] }]);
+      }
+      return Array.from(bySec.entries());
+    }
+
     for (const b of agent.parsedCv.bullets) {
       const d = diffMap.get(b.id);
       const text = d && d.accepted ? d.after : b.original;
       const sec = b.section || "Experience";
-      bySec.set(sec, [...(bySec.get(sec) ?? []), text]);
+      const cur = bySec.get(sec);
+      if (cur && cur.length > 0) cur[0].items.push(text);
+      else bySec.set(sec, [{ items: [text] }]);
     }
     return Array.from(bySec.entries());
   }, [agent]);
@@ -790,6 +836,12 @@ export default function CvReviewerApp() {
                 })}
               </div>
 
+              {liveStatus && (
+                <div className="rp-livestatus rp-num" role="status">
+                  {liveStatus}
+                </div>
+              )}
+
               {(!agent || hasResults) && (
                 <div className="rp-scorebox">
                   <div className="rp-scorebox__top">
@@ -1028,6 +1080,7 @@ export default function CvReviewerApp() {
                         <article className="ats-sheet" dir="ltr">
                           <div className="ats-sheet__name">{agent.parsedCv.name || "Candidate"}</div>
                           {agent.parsedCv.title && <div className="ats-sheet__title">{agent.parsedCv.title}</div>}
+                          {agent.parsedCv.contact && <div className="ats-sheet__contact">{agent.parsedCv.contact}</div>}
 
                           {(agent.optimizedSummary || agent.parsedCv.summary) && (
                             <div className="ats-sheet__sec">
@@ -1036,14 +1089,24 @@ export default function CvReviewerApp() {
                             </div>
                           )}
 
-                          {resumeSections.map(([sec, items]) => (
+                          {resumeSections.map(([sec, groups]) => (
                             <div key={sec} className="ats-sheet__sec">
                               <h4>{sec}</h4>
-                              <ul>
-                                {items.map((txt, idx) => (
-                                  <li key={idx}>{txt}</li>
-                                ))}
-                              </ul>
+                              {groups.map((g, gi) => (
+                                <div key={gi} className="ats-sheet__grp">
+                                  {g.heading && g.heading !== sec && (
+                                    <div className="ats-sheet__grphead">
+                                      <strong>{g.heading}</strong>
+                                      {g.period && <span>{g.period}</span>}
+                                    </div>
+                                  )}
+                                  <ul>
+                                    {g.items.map((txt, idx) => (
+                                      <li key={idx}>{txt}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))}
                             </div>
                           ))}
 

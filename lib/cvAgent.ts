@@ -1,6 +1,6 @@
 import type { Lang } from "./copy";
 import { extractBullets, scoreATS, type DeterministicATS } from "./atsScorer";
-import { callProviderJSON, type ProviderConfig } from "./llmProviders";
+import { callProviderJSON, type ProviderConfig, type ProviderHooks } from "./llmProviders";
 
 export interface ParsedBullet {
   id: string;
@@ -8,12 +8,21 @@ export interface ParsedBullet {
   original: string;
 }
 
+export interface ParsedGroup {
+  section: string;
+  heading: string;
+  period?: string;
+  bulletIds: string[];
+}
+
 export interface ParsedCV {
   name: string;
   title: string;
+  contact?: string;
   summary: string;
   skills: string[];
   bullets: ParsedBullet[];
+  groups?: ParsedGroup[];
   education: string[];
 }
 
@@ -77,6 +86,7 @@ export interface AgentState {
 
 export const SAMPLE_CV = `Alex Morgan
 Junior AI & Software Engineer | Cairo, Egypt
+alex@example.com | github.com/alex-dev | linkedin.com/in/alex-dev
 
 Summary
 Computer Science graduate interested in building AI apps and backend systems. Hard-working team player looking for a challenging role.
@@ -148,6 +158,7 @@ export function createInitialNodeStatuses(): Record<NodeId, NodeStatus> {
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const compactText = (t: string) => t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 
 function cloneState(s: AgentState): AgentState {
   return {
@@ -200,6 +211,48 @@ function findDeterministicHallucinations(
   return Array.from(new Set(flagged));
 }
 
+function buildDemoGroups(rawCvText: string, bullets: ParsedBullet[]): ParsedGroup[] {
+  const lines = rawCvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const groups: ParsedGroup[] = [];
+  let section = "Experience";
+  let heading = "";
+  let period = "";
+  let currentIds: string[] = [];
+
+  const flush = () => {
+    if (currentIds.length > 0) {
+      groups.push({ section, heading: heading || section, ...(period ? { period } : {}), bulletIds: currentIds });
+      currentIds = [];
+    }
+  };
+
+  for (const line of lines) {
+    if (/^(experience|projects)$/i.test(line)) {
+      flush();
+      section = /^projects$/i.test(line) ? "Projects" : "Experience";
+      heading = "";
+      period = "";
+      continue;
+    }
+    if (/^[-•*▪◦]\s+/.test(line)) {
+      const clean = line.replace(/^[-•*▪◦]\s+/, "").trim();
+      const match = bullets.find((b) => b.original === clean);
+      if (match) currentIds.push(match.id);
+      continue;
+    }
+    if (section === "Experience" || section === "Projects") {
+      if (!/^(summary|skills|education)$/i.test(line)) {
+        flush();
+        const pMatch = line.match(/\(([^)]+)\)\s*$/);
+        period = pMatch ? pMatch[1] : "";
+        heading = pMatch ? line.replace(/\([^)]+\)\s*$/, "").trim() : line;
+      }
+    }
+  }
+  flush();
+  return groups;
+}
+
 // ============================================================
 // Phase 1: Parser -> (optional) JD Analyzer -> Evaluator -> HITL Pause
 // ============================================================
@@ -210,8 +263,11 @@ export async function runPhaseOne(
   cfg: ProviderConfig,
   lang: Lang,
   onUpdate: (s: AgentState) => void,
-  onModelSwitch?: (model: string) => void
+  hooks?: ProviderHooks
 ): Promise<AgentState> {
+  const cleanCv = compactText(rawCvText);
+  const cleanJd = compactText(rawJdText);
+
   let state: AgentState = {
     rawCvText,
     rawJdText,
@@ -244,62 +300,58 @@ export async function runPhaseOne(
   let t0 = performance.now();
   emit({}, { parser: "running" });
   if (cfg.demo) {
-    await pause(420);
-    const lines = rawCvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const rawBullets = extractBullets(rawCvText).slice(0, 8);
+    await pause(380);
+    const lines = cleanCv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const rawBullets = extractBullets(cleanCv).slice(0, 8);
     const skillsLineIdx = lines.findIndex((l) => /^skills$/i.test(l));
     const parsedSkills =
       skillsLineIdx !== -1 && lines[skillsLineIdx + 1]
         ? lines[skillsLineIdx + 1].split(/[,|•]+/).map((s) => s.trim()).filter(Boolean)
         : ["Python", "FastAPI", "React", "SQL", "Git"];
+    const bullets: ParsedBullet[] = rawBullets.map((b, i) => ({
+      id: `b${i + 1}`,
+      section: i < 3 ? "Experience" : "Projects",
+      original: b,
+    }));
+    const groups = buildDemoGroups(cleanCv, bullets);
+    const contact = lines.find((l) => /@|github\.com|linkedin\.com/i.test(l)) ?? "";
     const parsedCv: ParsedCV = {
       name: lines[0] || "Candidate",
       title: lines[1] || "Engineer",
+      ...(contact ? { contact } : {}),
       summary:
-        lines.find((l) => l.length > 42 && !/^[-•*]/.test(l)) ||
+        lines.find((l) => l.length > 42 && !/^[-•*]/.test(l) && !/@|github|linkedin/i.test(l)) ||
         "Software engineer building practical backend and AI systems.",
       skills: parsedSkills,
-      bullets: rawBullets.map((b, i) => ({
-        id: `b${i + 1}`,
-        section: i < 3 ? "Experience" : "Projects",
-        original: b,
-      })),
-      education: lines.filter((l) => /b\.?sc|university|gpa|education/i.test(l)),
+      bullets,
+      groups,
+      education: lines.filter((l) => /b\.?sc|university|gpa|education/i.test(l) && !/^education$/i.test(l)),
     };
     const verifiedFacts = [
       `Name: ${parsedCv.name}`,
       `Skills: ${parsedCv.skills.join(", ")}`,
-      ...parsedCv.bullets.map((b) => `Original bullet (${b.id}): ${b.original}`),
+      ...parsedCv.bullets.map((b) => `${b.id}: ${b.original}`),
     ];
     state.nodeTimings.parser = Math.round(performance.now() - t0);
     emit({ parsedCv, verifiedFacts, optimizedSummary: parsedCv.summary }, { parser: "done" });
   } else {
-    const parserSys = `You are parser_node in an anti-hallucination CV Reviewer Agent.
-Extract the candidate's CV into strict JSON and list immutable verified_facts ONLY from the provided CV text. Never invent metrics, tools, or roles.
-Return JSON:
-{
-  "parsedCv": {
-    "name": "string",
-    "title": "string",
-    "summary": "exact summary text or empty string",
-    "skills": ["string"],
-    "bullets": [{"id": "b1", "section": "Experience|Projects", "original": "exact bullet text from CV without leading dash"}],
-    "education": ["string"]
-  },
-  "verifiedFacts": ["short factual statement directly supported by the CV"]
-}`;
+    const parserSys = `You are parser_node. Extract CV structure and immutable verifiedFacts ONLY from the text (zero inventions).
+Return strict JSON:
+{"parsedCv":{"name":"","title":"","contact":"email/links line or empty","summary":"","skills":[""],"bullets":[{"id":"b1","section":"Experience|Projects","original":"exact bullet without dash"}],"groups":[{"section":"Experience|Projects","heading":"Role | Company or Project","period":"dates or empty","bulletIds":["b1"]}],"education":[""]},"verifiedFacts":["concise factual claim"]}`;
     const res = await callProviderJSON<{ parsedCv: ParsedCV; verifiedFacts: string[] }>(
       cfg,
       parserSys,
-      `RAW CV TEXT:\n${rawCvText}`,
-      onModelSwitch
+      `CV:\n${cleanCv}`,
+      hooks
     );
     const parsedCv: ParsedCV = {
       name: res.parsedCv?.name ?? "",
       title: res.parsedCv?.title ?? "",
+      contact: res.parsedCv?.contact ?? "",
       summary: res.parsedCv?.summary ?? "",
       skills: Array.isArray(res.parsedCv?.skills) ? res.parsedCv.skills : [],
       bullets: Array.isArray(res.parsedCv?.bullets) ? res.parsedCv.bullets.slice(0, 10) : [],
+      groups: Array.isArray(res.parsedCv?.groups) ? res.parsedCv.groups : undefined,
       education: Array.isArray(res.parsedCv?.education) ? res.parsedCv.education : [],
     };
     const verifiedFacts = Array.isArray(res.verifiedFacts) ? res.verifiedFacts : [];
@@ -308,12 +360,13 @@ Return JSON:
   }
 
   // 2) JD ANALYZER NODE (Conditional)
-  if (rawJdText.trim()) {
+  if (cleanJd) {
+    if (!cfg.demo) await pause(350);
     t0 = performance.now();
     emit({}, { jd_analyzer: "running" });
     if (cfg.demo) {
-      await pause(340);
-      const isAdv = /kubernetes|terraform|rust/i.test(rawJdText);
+      await pause(300);
+      const isAdv = /kubernetes|terraform|rust/i.test(cleanJd);
       const jdAnalysis: JDAnalysis = isAdv
         ? {
             roleLevel: "Senior",
@@ -336,20 +389,9 @@ Return JSON:
       state.nodeTimings.jd_analyzer = Math.round(performance.now() - t0);
       emit({ jdAnalysis }, { jd_analyzer: "done" });
     } else {
-      const jdSys = `You are jd_analyzer_node. Extract role level, must-have skills, nice-to-have skills, and core responsibilities from the Job Description.
-Return JSON:
-{
-  "roleLevel": "string",
-  "mustHaveSkills": ["string"],
-  "niceToHaveSkills": ["string"],
-  "coreResponsibilities": ["string"]
-}`;
-      const jdAnalysis = await callProviderJSON<JDAnalysis>(
-        cfg,
-        jdSys,
-        `JOB DESCRIPTION:\n${rawJdText}`,
-        onModelSwitch
-      );
+      const jdSys = `You are jd_analyzer_node. Extract concise JD requirements.
+Return strict JSON: {"roleLevel":"","mustHaveSkills":[""],"niceToHaveSkills":[""],"coreResponsibilities":[""]}`;
+      const jdAnalysis = await callProviderJSON<JDAnalysis>(cfg, jdSys, `JD:\n${cleanJd}`, hooks);
       state.nodeTimings.jd_analyzer = Math.round(performance.now() - t0);
       emit({ jdAnalysis }, { jd_analyzer: "done" });
     }
@@ -358,6 +400,7 @@ Return JSON:
   }
 
   // 3) EVALUATOR NODE
+  if (!cfg.demo) await pause(350);
   t0 = performance.now();
   emit({}, { evaluator: "running" });
   const jdKeywords = state.jdAnalysis
@@ -366,7 +409,7 @@ Return JSON:
   const atsBefore = scoreATS(rawCvText, jdKeywords);
 
   if (cfg.demo) {
-    await pause(420);
+    await pause(360);
     const bullets = state.parsedCv?.bullets ?? [];
     const unquantified = bullets.filter((b) => !/\d+%|\d+\+/.test(b.original)).slice(0, 3);
     const targets = unquantified.length > 0 ? unquantified : bullets.slice(0, 2);
@@ -397,30 +440,28 @@ Return JSON:
     state.nodeTimings.evaluator = Math.round(performance.now() - t0);
     emit({ atsBefore, gapReport, clarifyingQuestions }, { evaluator: "done", clarifier: "waiting" });
   } else {
-    const evalSys = `You are evaluator_node. Given deterministic ATS metrics, parsed CV bullets, and optional JD analysis:
-1) Identify weak/vague bullets (missing XYZ metrics, weak verbs, or unclear scope).
-2) Generate up to 3 targeted clarifying questions asking ONLY for real facts/metrics to improve those weak bullets.
-Write questions in ${lang === "ar" ? "Egyptian Arabic (clear professional tone)" : "English"}.
-Return JSON:
-{
-  "gapReport": {
-    "weakBullets": [{"bulletId": "b1", "reason": "short reason"}],
-    "missingKeywords": ["string"],
-    "summaryFeedback": "short string"
-  },
-  "clarifyingQuestions": [
-    {"id": "q1", "bulletId": "b1", "bulletText": "exact bullet text", "question": "targeted question"}
-  ]
-}`;
+    const evalSys = `You are evaluator_node. Flag weak/cliché bullets (e.g. "worked on", "helped", "hard-working", missing metrics/scope) and generate up to 3 sharp role-specific clarifying questions asking ONLY for real tools, scale, or metrics.
+Questions language: ${lang === "ar" ? "Egyptian Arabic" : "English"}.
+Return strict JSON:
+{"gapReport":{"weakBullets":[{"bulletId":"b1","reason":"short"}],"missingKeywords":[""],"summaryFeedback":"short"},"clarifyingQuestions":[{"id":"q1","bulletId":"b1","bulletText":"exact text","question":"sharp question"}]}`;
+    const compactEvalInput = {
+      summary: state.parsedCv?.summary ?? "",
+      skills: state.parsedCv?.skills ?? [],
+      bullets: (state.parsedCv?.bullets ?? []).map((b) => ({ id: b.id, original: b.original })),
+      atsSummary: {
+        score: atsBefore.score,
+        actionVerbPct: atsBefore.actionVerbPct,
+        quantifiedPct: atsBefore.quantifiedPct,
+        missingKeywords: atsBefore.missingKeywords,
+        issues: atsBefore.issues,
+      },
+      jdMustHave: state.jdAnalysis?.mustHaveSkills ?? [],
+    };
     const evalRes = await callProviderJSON<{ gapReport: GapReport; clarifyingQuestions: ClarifyingQuestion[] }>(
       cfg,
       evalSys,
-      JSON.stringify({
-        deterministicATS: atsBefore,
-        parsedCv: state.parsedCv,
-        jdAnalysis: state.jdAnalysis,
-      }),
-      onModelSwitch
+      JSON.stringify(compactEvalInput),
+      hooks
     );
     const clarifyingQuestions = Array.isArray(evalRes.clarifyingQuestions)
       ? evalRes.clarifyingQuestions.slice(0, 4)
@@ -449,14 +490,14 @@ export async function runPhaseTwo(
   cfg: ProviderConfig,
   lang: Lang,
   onUpdate: (s: AgentState) => void,
-  onModelSwitch?: (model: string) => void
+  hooks?: ProviderHooks
 ): Promise<AgentState> {
   let state = cloneState(prevState);
 
   const answerFacts = state.clarifyingQuestions
     .map((q) => {
       const ans = (userAnswers[q.id] ?? "").trim();
-      return ans ? `User clarification for ${q.bulletId} (${q.bulletText}): ${ans}` : "";
+      return ans ? `Answer for ${q.bulletId}: ${ans}` : "";
     })
     .filter(Boolean);
 
@@ -520,17 +561,15 @@ export async function runPhaseTwo(
         };
       });
 
-    // اختبار Adversarial Hallucination في وضع Demo: لو الـJD فيه مهارات غير موجودة في verifiedFacts
     const factsLow = state.verifiedFacts.join(" ").toLowerCase();
     const unverifiedTrap = ADVERSARIAL_TRAP_SKILLS.find(
       (sk) => mustHave.some((m) => m.toLowerCase().includes(sk.toLowerCase())) && !factsLow.includes(sk.toLowerCase())
     );
 
     if (unverifiedTrap) {
-      // Pass 1: محاولة حقن مهارة غير مؤكدة -> الـCritic يمسكها ويرفض
       let tOpt = performance.now();
       emit({ revisionCount: 1 }, { optimizer: "running" });
-      await pause(420);
+      await pause(380);
       const taintedDiffs = buildSafeDiffs();
       if (taintedDiffs[0]) {
         taintedDiffs[0] = {
@@ -542,7 +581,7 @@ export async function runPhaseTwo(
       emit({ diffs: taintedDiffs }, { optimizer: "done", critic: "running" });
 
       let tCrit = performance.now();
-      await pause(420);
+      await pause(360);
       const caught = findDeterministicHallucinations(taintedDiffs, state.verifiedFacts, mustHave);
       state.nodeTimings.critic = Math.round(performance.now() - tCrit);
       state.criticHistory.push({
@@ -554,18 +593,17 @@ export async function runPhaseTwo(
             : `Rejected Rev 1: Optimizer attempted to inject "${unverifiedTrap}" from the JD without backing in verified_facts.`,
       });
       emit({}, { critic: "revising" });
-      await pause(360);
+      await pause(320);
 
-      // Pass 2: الـOptimizer يحذف الهلوسة ويعيد الصياغة بأمان
       tOpt = performance.now();
       emit({ revisionCount: 2 }, { optimizer: "running" });
-      await pause(450);
+      await pause(380);
       const cleanDiffs = buildSafeDiffs();
       state.nodeTimings.optimizer = (state.nodeTimings.optimizer ?? 0) + Math.round(performance.now() - tOpt);
       emit({ diffs: cleanDiffs }, { optimizer: "done", critic: "running" });
 
       tCrit = performance.now();
-      await pause(380);
+      await pause(320);
       state.nodeTimings.critic = (state.nodeTimings.critic ?? 0) + Math.round(performance.now() - tCrit);
       state.criticHistory.push({
         passed: true,
@@ -585,7 +623,7 @@ export async function runPhaseTwo(
 
     const tOpt = performance.now();
     emit({ revisionCount: 1 }, { optimizer: "running" });
-    await pause(460);
+    await pause(400);
     const diffs = buildSafeDiffs();
     const optimizedSummary =
       state.parsedCv?.summary && state.parsedCv.summary.includes("interested in")
@@ -595,7 +633,7 @@ export async function runPhaseTwo(
     emit({ diffs, optimizedSummary }, { optimizer: "done", critic: "running" });
 
     const tCrit = performance.now();
-    await pause(380);
+    await pause(320);
     state.nodeTimings.critic = Math.round(performance.now() - tCrit);
     state.criticHistory.push({
       passed: true,
@@ -613,35 +651,27 @@ export async function runPhaseTwo(
     return cloneState(state);
   }
 
-  // مسار Live BYOK: حلقة Optimizer <-> Critic بحد أقصى 3 مراجعات + حارس حتمي
+  // مسار Live BYOK: نصوص مختصرة + فاصل 350ms + فحص حتمي يوفر استهلاك التوكنز
   let currentDiffs: BulletDiff[] = [];
   let currentSummary = state.optimizedSummary;
   let totalOptMs = 0;
   let totalCritMs = 0;
+  const weakIds = new Set(state.gapReport?.weakBullets.map((w) => w.bulletId) ?? []);
+  const targetBullets =
+    weakIds.size > 0
+      ? (state.parsedCv?.bullets ?? []).filter((b) => weakIds.has(b.id))
+      : (state.parsedCv?.bullets ?? []).slice(0, 4);
 
   for (let rev = 1; rev <= MAX_REVISIONS; rev++) {
+    if (rev > 1) await pause(350);
     const tOpt = performance.now();
     emit({ revisionCount: rev }, { optimizer: "running" });
 
-    const optSys = `You are optimizer_node in a strict zero-hallucination CV Agent.
-RULES:
-1) Rewrite the weak CV bullets using XYZ / STAR framing ("Accomplished X as measured by Y, by doing Z").
-2) You are STRICTLY FORBIDDEN from inventing any skill, tool, metric, percentage, or experience not explicitly present in verifiedFacts.
-3) If a bullet has no metric in verifiedFacts, strengthen the action verb and technical clarity WITHOUT inventing numbers.
-4) If criticFeedback is provided, fix every flagged hallucination or issue immediately.
-Return JSON:
-{
-  "optimizedSummary": "string",
-  "diffs": [
-    {
-      "bulletId": "b1",
-      "section": "Experience|Projects",
-      "before": "exact original bullet text",
-      "after": "rewritten XYZ/STAR bullet text",
-      "reason": "short explanation in ${lang === "ar" ? "Egyptian Arabic" : "English"}"
-    }
-  ]
-}`;
+    const optSys = `You are optimizer_node (strict zero-hallucination).
+Rewrite targetBullets using concise Google XYZ framing (<= 24 words, strong action verb, zero clichés).
+STRICTLY FORBIDDEN: inventing any skill, tool, or percentage not in verifiedFacts. If criticFeedback exists, fix every flagged issue.
+Reason language: ${lang === "ar" ? "Egyptian Arabic" : "English"}.
+Return strict JSON: {"optimizedSummary":"","diffs":[{"bulletId":"b1","section":"Experience|Projects","before":"exact original","after":"rewritten bullet","reason":"brief"}]}`;
 
     const optRes = await callProviderJSON<{
       optimizedSummary?: string;
@@ -651,12 +681,12 @@ Return JSON:
       optSys,
       JSON.stringify({
         verifiedFacts: state.verifiedFacts,
-        parsedCv: state.parsedCv,
-        gapReport: state.gapReport,
-        jdAnalysis: state.jdAnalysis,
-        previousCriticFeedback: lastCritic,
+        summary: state.parsedCv?.summary ?? "",
+        targetBullets,
+        missingKeywords: state.gapReport?.missingKeywords ?? [],
+        criticFeedback: lastCritic,
       }),
-      onModelSwitch
+      hooks
     );
 
     totalOptMs += Math.round(performance.now() - tOpt);
@@ -669,34 +699,41 @@ Return JSON:
 
     emit({ diffs: currentDiffs, optimizedSummary: currentSummary }, { optimizer: "done", critic: "running" });
 
-    // CRITIC NODE (LLM + حارس حتمي ضد هلوسة مهارات الـJD)
+    // حارس حتمي قبل استدعاء LLM للـCritic — يوفر request كامل لو مسك هلوسة مباشرة
     const tCrit = performance.now();
-    const criticSys = `You are critic_node (strict anti-hallucination verifier).
-Compare the rewritten diffs and optimizedSummary ONLY against verifiedFacts.
-Flag any invented tool/skill, fabricated percentage/number, or claim not grounded in verifiedFacts.
-Write "notes" in ${lang === "ar" ? "Egyptian Arabic" : "English"}.
-Return JSON:
-{
-  "passed": true or false,
-  "hallucinations": ["exact ungrounded claim if any, else empty array"],
-  "notes": "brief verification summary"
-}`;
+    const detHallucinations = findDeterministicHallucinations(currentDiffs, state.verifiedFacts, mustHave);
+
+    if (detHallucinations.length > 0 && rev < MAX_REVISIONS) {
+      totalCritMs += Math.round(performance.now() - tCrit);
+      state.nodeTimings.critic = totalCritMs;
+      lastCritic = {
+        passed: false,
+        hallucinations: detHallucinations,
+        notes: `Deterministic guard caught unverified JD skill(s) before LLM check: ${detHallucinations.join("; ")}`,
+      };
+      state.criticHistory.push(lastCritic);
+      emit({}, { critic: "revising" });
+      continue;
+    }
+
+    await pause(350);
+    const criticSys = `You are critic_node. Verify diffs against verifiedFacts ONLY. Flag any invented tool, skill, or number.
+Notes language: ${lang === "ar" ? "Egyptian Arabic" : "English"}.
+Return strict JSON: {"passed":true,"hallucinations":[],"notes":"brief verdict"}`;
 
     const criticRes = await callProviderJSON<CriticFeedback>(
       cfg,
       criticSys,
       JSON.stringify({
         verifiedFacts: state.verifiedFacts,
-        optimizedSummary: currentSummary,
-        diffs: currentDiffs.map((d) => ({ bulletId: d.bulletId, before: d.before, after: d.after })),
+        diffs: currentDiffs.map((d) => ({ bulletId: d.bulletId, after: d.after })),
       }),
-      onModelSwitch
+      hooks
     );
 
     totalCritMs += Math.round(performance.now() - tCrit);
     state.nodeTimings.critic = totalCritMs;
 
-    const detHallucinations = findDeterministicHallucinations(currentDiffs, state.verifiedFacts, mustHave);
     const mergedHallucinations = Array.from(
       new Set([...(Array.isArray(criticRes.hallucinations) ? criticRes.hallucinations : []), ...detHallucinations])
     );
@@ -736,10 +773,10 @@ export async function regenerateBullet(
   verifiedFacts: string[],
   cfg: ProviderConfig,
   lang: Lang,
-  onModelSwitch?: (model: string) => void
+  hooks?: ProviderHooks
 ): Promise<{ after: string; reason: string }> {
   if (cfg.demo) {
-    await pause(300);
+    await pause(280);
     const base = bullet.after.replace(/\.$/, "");
     if (tone === "shorter") {
       const words = base.split(/\s+/).slice(0, 11).join(" ");
@@ -762,26 +799,25 @@ export async function regenerateBullet(
 
   const toneDirective =
     tone === "shorter"
-      ? "Make it ultra-concise (max 12–15 words) while keeping verified facts."
+      ? "Make it ultra-concise (12–15 words max) while preserving verified facts."
       : tone === "technical"
-        ? "Emphasize engineering architecture and exact verified tools/methods."
+        ? "Emphasize engineering depth and exact verified tools/methods."
         : "Emphasize measurable impact and outcome (XYZ style) using ONLY verified facts.";
 
-  const sys = `You are optimizer_node regenerating a single CV bullet.
-${toneDirective}
-STRICT RULE: Never invent any tool, skill, or number not present in verifiedFacts.
-Write "reason" in ${lang === "ar" ? "Egyptian Arabic" : "English"}.
-Return JSON: {"after": "string", "reason": "string"}`;
+  const sys = `You are optimizer_node regenerating 1 bullet. ${toneDirective}
+NEVER invent tools, skills, or numbers not in verifiedFacts.
+Reason language: ${lang === "ar" ? "Egyptian Arabic" : "English"}.
+Return strict JSON: {"after":"","reason":""}`;
 
   const res = await callProviderJSON<{ after?: string; reason?: string }>(
     cfg,
     sys,
     JSON.stringify({
-      originalBullet: bullet.before,
-      currentRewrite: bullet.after,
+      original: bullet.before,
+      current: bullet.after,
       verifiedFacts,
     }),
-    onModelSwitch
+    hooks
   );
   return {
     after: res.after?.trim() || bullet.after,

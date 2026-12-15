@@ -1,4 +1,4 @@
-// مزودو نماذج اللغة (BYOK) — جلب الموديلات المتاحة للمفتاح تلقائياً مع Fallback عند 404
+// مزودو نماذج اللغة (BYOK) — تبديل ذكي للموديلات عند 429/404 + انتظار Retry-After + مزوّد احتياطي
 
 export type ProviderId = "groq" | "gemini" | "openrouter" | "openai";
 
@@ -18,6 +18,13 @@ export interface ProviderConfig {
   apiKey: string;
   model: string;
   demo?: boolean;
+}
+
+export interface ProviderHooks {
+  onModelSwitch?: (model: string, reason: string) => void;
+  onStatus?: (message: string) => void;
+  backupKeys?: Partial<Record<ProviderId, string>>;
+  onProviderSwitch?: (provider: ProviderId, model: string) => void;
 }
 
 export const PROVIDERS: ProviderMeta[] = [
@@ -113,7 +120,7 @@ export async function fetchProviderModels(provider: ProviderId, apiKey: string):
     const ids = (data.data ?? [])
       .filter((m) => m.active !== false && !blocked.test(m.id))
       .map((m) => m.id);
-    return rankByPreference(ids, ["llama-3.3", "llama-3.1", "gpt-oss", "qwen", "deepseek", "gemma"]);
+    return rankByPreference(ids, ["llama-3.1", "gpt-oss-20b", "llama-3.3", "gpt-oss", "qwen", "gemma"]);
   }
 
   if (provider === "gemini") {
@@ -197,6 +204,23 @@ function formatHttpError(status: number, bodyText: string, provider: ProviderId)
   return new Error(`${provider.toUpperCase()} error (${status}): ${detail || "Request failed"}`);
 }
 
+function parseRetrySeconds(res: Response, bodyText: string): number {
+  const header = res.headers.get("retry-after");
+  if (header) {
+    const num = parseFloat(header);
+    if (!Number.isNaN(num) && num > 0) return Math.max(1, Math.min(12, Math.ceil(num)));
+  }
+  const match = bodyText.match(/try again in\s+(\d+(?:\.\d+)?)\s*(ms|s)/i);
+  if (match) {
+    const raw = parseFloat(match[1]);
+    const secs = match[2].toLowerCase() === "ms" ? raw / 1000 : raw;
+    return Math.max(1, Math.min(12, Math.ceil(secs)));
+  }
+  return 3;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 async function sendOnce(
   provider: ProviderId,
   key: string,
@@ -216,6 +240,7 @@ async function sendOnce(
         generationConfig: {
           ...(useJsonFormat ? { responseMimeType: "application/json" } : {}),
           temperature: 0.2,
+          maxOutputTokens: 1400,
         },
       }),
     });
@@ -234,7 +259,7 @@ async function sendOnce(
   };
   if (provider === "openrouter" && typeof window !== "undefined") {
     headers["HTTP-Referer"] = window.location.origin;
-    headers["X-Title"] = "The Red Pen - AI CV Reviewer";
+    headers["X-Title"] = "RedPen - CV Agent";
   }
 
   return fetch(endpoint, {
@@ -243,6 +268,7 @@ async function sendOnce(
     body: JSON.stringify({
       model,
       temperature: 0.2,
+      max_tokens: 1400,
       ...(useJsonFormat ? { response_format: { type: "json_object" } } : {}),
       messages: [
         { role: "system", content: systemPrompt },
@@ -273,51 +299,116 @@ export async function callProviderJSON<T>(
   cfg: ProviderConfig,
   systemPrompt: string,
   userPrompt: string,
-  onModelSwitch?: (model: string) => void
+  hooks?: ProviderHooks
 ): Promise<T> {
   const key = cfg.apiKey.trim();
   if (!key) {
     throw new Error("API key is required. Paste your key or switch to Demo Mode.");
   }
-  let model = cfg.model.trim() || getProviderMeta(cfg.provider).defaultModel;
-
-  let res = await sendOnce(cfg.provider, key, model, systemPrompt, userPrompt, true);
-
-  // لو الموديل مش بيدعم response_format أو json_object نعيد المحاولة من غيره
-  if (res.status === 400) {
-    const body400 = await res.clone().text();
-    if (/response_format|json_object|json mode|mime/i.test(body400)) {
-      res = await sendOnce(cfg.provider, key, model, systemPrompt, userPrompt, false);
-    }
+  if (!cfg.model.trim()) {
+    cfg.model = getProviderMeta(cfg.provider).defaultModel;
   }
 
-  // لو الموديل 404 / غير متاح على المفتاح، نجلب الموديلات المتاحة ونبدّل تلقائياً
-  if (res.status === 404 || res.status === 400) {
-    const bodyErr = await res.clone().text();
-    if (res.status === 404 || /does not exist|model_not_found|not found|do not have access/i.test(bodyErr)) {
-      try {
-        const available = await fetchProviderModels(cfg.provider, key);
-        const fallback = available.find((m) => m !== model);
-        if (fallback) {
-          model = fallback;
-          cfg.model = fallback;
-          onModelSwitch?.(fallback);
-          res = await sendOnce(cfg.provider, key, fallback, systemPrompt, userPrompt, true);
-          if (res.status === 400) {
-            const retry400 = await res.clone().text();
-            if (/response_format|json_object|json mode|mime/i.test(retry400)) {
-              res = await sendOnce(cfg.provider, key, fallback, systemPrompt, userPrompt, false);
-            }
-          }
-        }
-      } catch {
-        // نكمّل بعرض الخطأ الأصلي لو فشل جلب الموديلات
+  const triedModels = new Set<string>([cfg.model]);
+  const triedProviders = new Set<ProviderId>([cfg.provider]);
+  let cachedList: string[] | null = null;
+  let waitedOnce = false;
+  let jsonFormat = true;
+
+  const getPool = async (prov: ProviderId, apiKey: string): Promise<string[]> => {
+    try {
+      const live = await fetchProviderModels(prov, apiKey);
+      if (live.length > 0) return live;
+    } catch {
+      // نرجع للقائمة الافتراضية لو فشل /models
+    }
+    return getProviderMeta(prov).models;
+  };
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const res = await sendOnce(cfg.provider, cfg.apiKey, cfg.model, systemPrompt, userPrompt, jsonFormat);
+    if (res.ok) {
+      hooks?.onStatus?.("");
+      return parseResponse<T>(res, cfg.provider);
+    }
+
+    const bodyText = await res.clone().text();
+
+    // 1) رفض response_format -> نعيد فوراً بدونها
+    if (res.status === 400 && jsonFormat && /response_format|json_object|json mode|mime/i.test(bodyText)) {
+      jsonFormat = false;
+      continue;
+    }
+
+    // 2) 404 / الموديل غير متاح -> نبدّل لأول موديل متاح لم نجربه
+    const isMissingModel =
+      res.status === 404 ||
+      (res.status === 400 && /does not exist|model_not_found|not found|do not have access/i.test(bodyText));
+
+    if (isMissingModel) {
+      if (!cachedList) cachedList = await getPool(cfg.provider, cfg.apiKey);
+      const next = cachedList.find((m) => !triedModels.has(m));
+      if (next) {
+        triedModels.add(next);
+        cfg.model = next;
+        hooks?.onModelSwitch?.(next, "404 fallback");
+        hooks?.onStatus?.(`Switched model to ${next}`);
+        jsonFormat = true;
+        continue;
       }
     }
+
+    // 3) 429 Rate limit -> تبديل موديل على نفس المزود، أو مزود احتياطي، أو انتظار Retry-After
+    if (res.status === 429) {
+      if (!cachedList) cachedList = await getPool(cfg.provider, cfg.apiKey);
+      const altModel = cachedList.find((m) => !triedModels.has(m));
+      if (altModel && triedModels.size < 4) {
+        triedModels.add(altModel);
+        cfg.model = altModel;
+        hooks?.onModelSwitch?.(altModel, "429 rate limit");
+        hooks?.onStatus?.(`429 on model — rotated to ${altModel}`);
+        jsonFormat = true;
+        continue;
+      }
+
+      // تجربة مزوّد احتياطي لو المستخدم حافظ مفتاح تاني
+      const backupEntry = hooks?.backupKeys
+        ? (Object.entries(hooks.backupKeys) as [ProviderId, string][]).find(
+            ([pid, k]) => !triedProviders.has(pid) && Boolean(k?.trim())
+          )
+        : undefined;
+
+      if (backupEntry) {
+        const [nextProv, nextKey] = backupEntry;
+        triedProviders.add(nextProv);
+        cfg.provider = nextProv;
+        cfg.apiKey = nextKey.trim();
+        const nextPool = await getPool(nextProv, cfg.apiKey);
+        cfg.model = nextPool[0] || getProviderMeta(nextProv).defaultModel;
+        cachedList = nextPool;
+        triedModels.clear();
+        triedModels.add(cfg.model);
+        hooks?.onProviderSwitch?.(nextProv, cfg.model);
+        hooks?.onStatus?.(`Switched to backup provider ${getProviderMeta(nextProv).name} (${cfg.model})`);
+        jsonFormat = true;
+        continue;
+      }
+
+      // انتظار ذكي بناءً على Retry-After ثم إعادة المحاولة مرة واحدة
+      if (!waitedOnce) {
+        waitedOnce = true;
+        const secs = parseRetrySeconds(res, bodyText);
+        for (let s = secs; s > 0; s--) {
+          hooks?.onStatus?.(`Rate limit (429) — retrying in ${s}s…`);
+          await sleep(1000);
+        }
+        hooks?.onStatus?.("Retrying request…");
+        continue;
+      }
+    }
+
+    throw formatHttpError(res.status, bodyText, cfg.provider);
   }
 
-  if (!res.ok) {
-    throw formatHttpError(res.status, await res.text(), cfg.provider);
-  }
-  return parseResponse<T>(res, cfg.provider);
+  throw new Error(`Unable to complete request on ${cfg.provider.toUpperCase()} after smart retries.`);
 }

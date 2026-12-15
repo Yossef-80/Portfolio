@@ -379,9 +379,9 @@ export function AdArt({ lang }: { lang: Lang }) {
   return (
     <svg viewBox="0 0 420 130" className="art art--ad" aria-hidden="true">
       <path className="burst" d="M70 8 l12 30 32 -14 -14 32 30 12 -30 12 14 30 -32 -14 -12 30 -12 -30 -32 14 14 -30 -30 -12 30 -12 -14 -32 32 14 z" fill="var(--b)" />
-      <text x="70" y="74" textAnchor="middle" fontSize="17" fontWeight="900" fill="#170016">NEW!</text>
-      <text x="270" y="52" textAnchor="middle" className="art__ad" fill="var(--a)">{lang === "en" ? "FREE YOUSSEF*" : "يوسف هدية*"}</text>
-      <text x="270" y="86" textAnchor="middle" fontSize="12" fill="#fff" opacity="0.8">{lang === "en" ? "*not actually free. Ask him." : "*مش ببلاش بجد. اسأله"}</text>
+      <text x="70" y="74" textAnchor="middle" fontSize="17" fontWeight="900" fill="#170016">LIVE</text>
+      <text x="270" y="52" textAnchor="middle" className="art__ad" fill="var(--a)">{lang === "en" ? "SHIPS & CONVERTS" : "بيبني ويحوّل"}</text>
+      <text x="270" y="86" textAnchor="middle" fontSize="12" fill="#fff" opacity="0.8">{lang === "en" ? "Production web + real ad funnels" : "موقع Production + فانلز حقيقية"}</text>
       <D d="M160 104 h220" />
     </svg>
   );

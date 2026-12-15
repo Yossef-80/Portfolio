@@ -95,8 +95,8 @@ const KB: KnowledgeItem[] = [
     ],
     mood: "excited",
     reply: {
-      en: "Highlights: Sahm AI Marketing OS (live), xmegacorner.com (production), a Real Estate Dual-Model Predictor, a Stroke Risk Predictor (SMOTE), and a free Streamlit CV Reviewer!",
-      ar: "أبرز المشاريع: منصة سهم (لايف)، موقع xmegacorner.com (شغّال)، نظام توقع أسعار العقارات، نموذج مخاطر السكتة بـSMOTE، وأداة مجانية لمراجعة الـCV بـStreamlit!",
+      en: "Highlights: RedPen 6-node BYOK CV Agent (live right here at /cv-reviewer), Sahm AI Marketing OS (live), xmegacorner.com (production), a Real Estate Dual-Model Predictor, and a Stroke Risk Predictor (SMOTE)!",
+      ar: "أبرز المشاريع: وكيل RedPen لمراجعة الـCV بـ6 مراحل (شغّال هنا على /cv-reviewer)، منصة سهم (لايف)، موقع xmegacorner.com (شغّال)، نظام توقع أسعار العقارات، ونموذج مخاطر السكتة بـSMOTE!",
     },
     action: { label: { en: "See All Projects ↓", ar: "شوف كل المشاريع ↓" }, target: "cv" },
   },

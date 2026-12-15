@@ -27,24 +27,24 @@ export interface Film {
 }
 
 export const tagline: T = {
-  en: "Knows everything… roughly.",
-  ar: "فاهم كل حاجة.. تقريبًا",
+  en: "AI / LLM Engineer · Interview Mode",
+  ar: "مهندس AI / LLM · وضع المقابلة",
 };
 
 export const intro = {
-  kicker: "THE INTERVIEW · TAKE 1",
-  title: { en: "Youssef is busy. Ask me.", ar: "يوسف مش فاضي. اسألني أنا." },
+  kicker: "YOUSSEF MADBOLY · AI & LLM ENGINEER",
+  title: { en: "Youssef is shipping AI. I'm taking his interview.", ar: "يوسف مشغول بيبني أنظمة AI. أنا داخل الانترفيو بداله." },
   line: {
-    en: "I'm Fahim. I'm doing this interview for him. I know him by heart… roughly.",
-    ar: "أنا فهيم، داخل الانترفيو بداله. حافظه.. تقريبًا",
+    en: "I'm Fahim — his script-bound stand-in. Pick a topic and I'll show the real systems he shipped.",
+    ar: "أنا فهيم — بديله الملتزم بالحقائق. اختار أي سؤال وهوريك الأنظمة الحقيقية اللي بناها.",
   },
 };
 
 export const board = {
-  title: { en: "Pick a question", ar: "اختار سؤال" },
+  title: { en: "What would you like to inspect?", ar: "تحب نبدأ بإيه؟" },
   sub: {
-    en: "Each one rolls a short film. Or just keep scrolling.",
-    ar: "كل سؤال بيشغّل فيلم قصير. أو كمّل scroll",
+    en: "Jump to any engineering track below, or scroll through the reel.",
+    ar: "اختار أي مجال تحت عشان تشوف الشغل العملي، أو كمّل scroll.",
   },
 };
 
@@ -52,21 +52,21 @@ export const films: Film[] = [
   {
     id: "vision",
     question: { en: "Do you know computer vision?", ar: "بتعرف computer vision؟" },
-    genre: "SCI-FI",
-    title: { en: "The Machine That Sees", ar: "الآلة اللي بتشوف" },
+    genre: "VISION & VOICE",
+    title: { en: "Real-Time Vision & Voice", ar: "الرؤية الحاسوبية والصوت اللحظي" },
     line: { en: "It says I'm a toaster, 97%? Rude.", ar: "أنا توستر بنسبة 97%؟ عيب كده" },
     expression: "shocked",
     simple: {
-      en: "Built real-time video AI to track student focus, plus a low-latency voice avatar you can talk to.",
-      ar: "بنعلّم الكمبيوتر يشوف الفيديو ويعرف تركيز الطلاب لحظياً، وكمان يتكلم صوت بصوت من غير تأخير",
+      en: "Real-time video AI that measures student engagement, plus a low-latency voice avatar you can talk to naturally.",
+      ar: "ذكاء اصطناعي بيحلل انتباه الطلاب في الفيديو المباشر، مع Avatar صوتي يرد عليك لحظياً بدون تأخير.",
     },
     engineers: {
-      en: "Bitline AI: YOLOv8 Student Attentiveness on live video, Interactive Avatar (React + OpenAI Real-time API + FastAPI), parallel inference (-35% latency, >90% accuracy).",
-      ar: "في Bitline AI: نظام YOLOv8 لمتابعة انتباه الطلاب على فيديو لايف، وVoice Avatar بـ React + OpenAI Real-time API + FastAPI، وتقليل الـlatency بنسبة 35% بدقة >90%",
+      en: "Bitline AI: YOLOv8 Student Attentiveness on live feeds + Voice Avatar (React, OpenAI Real-time API, FastAPI). Parallelized inference: -35% latency at >90% accuracy.",
+      ar: "في Bitline AI: نظام YOLOv8 لمتابعة انتباه الطلاب لايف + Voice Avatar (React وOpenAI Real-time API وFastAPI). تحسين الاستدلال المتوازي: -35% latency بدقة >90%.",
     },
     fact: {
-      en: "Part-time AI Developer at Bitline AI (Nov 2024 – Feb 2026).",
-      ar: "Part-time AI Developer في Bitline AI (نوفمبر 2024 – فبراير 2026)",
+      en: "Part-time AI Developer · Bitline AI (Nov 2024 – Feb 2026).",
+      ar: "Part-time AI Developer · Bitline AI (نوفمبر 2024 – فبراير 2026).",
     },
     colors: ["#35e1ff", "#8a7dff"],
     stack: ["YOLOv8", "OpenAI Real-time API", "FastAPI", "React", "Computer Vision"],
@@ -74,21 +74,21 @@ export const films: Film[] = [
   {
     id: "sahm",
     question: { en: "Have you worked in a team?", ar: "اشتغلت في فريق؟" },
-    genre: "HEIST",
-    title: { en: "The Sahm Job", ar: "عملية سهم" },
-    line: { en: "Crew's ready. Let's spend 100,000 EGP!", ar: "العصابة جاهزة. هنصرف 100 ألف جنيه!" },
+    genre: "MULTI-AGENT",
+    title: { en: "Multi-Agent Orchestration", ar: "تنسيق أنظمة الـAgents" },
+    line: { en: "Five specialist agents, one Brain — and zero ad spend moves without your sign-off.", ar: "خمس وكلاء متخصصين وعقل واحد — ومفيش مليم بيتصرف على Meta من غير موافقتك." },
     expression: "excited",
     simple: {
-      en: "A team of digital workers plans the ads, and nothing changes on Meta without your approval.",
-      ar: "فريق موظفين رقميين بيخطط للإعلانات، ومفيش تغيير على Meta من غير موافقتك",
+      en: "Five AI agents research, write, design, and analyze ad campaigns — with a mandatory two-step human approval gate.",
+      ar: "5 وكلاء ذكاء اصطناعي بيخططوا ويحللوا الحملات، ومفيش أي تغيير يتنفذ على Meta إلا بعد موافقتك على خطوتين.",
     },
     engineers: {
-      en: "AI Marketing OS (Next.js, FastAPI, LangGraph, OpenAI & Meta Ads API). Brain routes to 5 agents with tool allowlists, natural-language campaign analytics, and image workflows.",
-      ar: "AI Marketing OS بـ Next.js وFastAPI وLangGraph وOpenAI وMeta Ads API: الـBrain بيوزّع على 5 agents بصلاحيات محددة وتحليل حملات باللغة الطبيعية وتوليد صور",
+      en: "AI Marketing OS (Next.js, FastAPI, LangGraph, OpenAI & Meta Ads API). Brain routes across 5 agents with per-agent tool allowlists, natural-language analytics, and image workflows.",
+      ar: "AI Marketing OS بـ Next.js وFastAPI وLangGraph وOpenAI وMeta Ads API: توزيع مهام على 5 وكلاء بصلاحيات محددة وتحليل حملات باللغة الطبيعية وتوليد صور.",
     },
     fact: {
-      en: "NTI Graduation Project, team of five. The budget above is a demo scenario.",
-      ar: "مشروع تخرج NTI مع فريق من خمسة، والميزانية سيناريو demo",
+      en: "NTI Graduation Project (team of five) · Live demo on Vercel.",
+      ar: "مشروع تخرج NTI (فريق من 5) · منشور لايف على Vercel.",
     },
     colors: ["#ffb000", "#ff4d4d"],
     stack: ["Next.js", "FastAPI", "LangGraph", "OpenAI API", "Meta Ads API"],
@@ -96,58 +96,64 @@ export const films: Film[] = [
   },
   {
     id: "cvtool",
-    question: { en: "Do you build things for people?", ar: "بتساعد الناس؟" },
-    genre: "SCHOOL DRAMA",
-    title: { en: "The Red Pen", ar: "القلم الأحمر" },
-    line: { en: "I submitted my own CV. 'Needs experience. Stop exaggerating.'", ar: "قدّمت الـCV بتاعي: «محتاج خبرة، وبطّل مبالغة»" },
+    question: { en: "Do you build things for people?", ar: "بتبني أدوات تفيد الناس؟" },
+    genre: "LIVE AI AGENT",
+    title: { en: "RedPen · CV Agent", ar: "RedPen · وكيل مراجعة الـCV" },
+    line: { en: "No fluff, no invented skills — it literally runs a Critic loop to catch me lying.", ar: "مفيش تأليف ولا مهارات مضروبة — في Critic Loop مخصوص بيمسكني لو ألّفت رقم." },
     expression: "scared",
     simple: {
-      en: "A free tool that reads your CV and tells you how to improve it.",
-      ar: "أداة مجانية بتقرا الـCV وتقولك تحسّنه إزاي",
+      en: "A free browser AI agent that scores your CV against ATS rules, asks clarifying questions, and exports a clean PDF.",
+      ar: "وكيل مجاني في المتصفح بيقيّم الـCV ضد معايير ATS، يسألك أسئلة توضيح، ويطلّعلك نسخة PDF جاهزة للتقديم.",
     },
     engineers: {
-      en: "Streamlit app where users bring their own Groq or Gemini API key for instant structured CV feedback.",
-      ar: "تطبيق Streamlit بيسمح للمستخدم يحط الـAPI key بتاعه من Groq أو Gemini وياخد تقييم منظم فوري للـCV",
+      en: "6-node stateful BYOK pipeline (Parser → JD Analyzer → Deterministic ATS → HITL Clarifier → XYZ Optimizer ⇄ Anti-Hallucination Critic) supporting Groq, Gemini, OpenRouter & OpenAI.",
+      ar: "مسار وكيل من 6 مراحل في المتصفح (تحليل → JD → ATS حتمي → أسئلة HITL → صياغة XYZ ⇄ مدقق منع الهلوسة) يدعم Groq وGemini وOpenRouter وOpenAI.",
     },
-    fact: { en: "Built as a charity project.", ar: "معمولة كمشروع خيري" },
+    fact: {
+      en: "Started as a free charity tool · Try it live right here with your own key.",
+      ar: "بدأ كمشروع خيري مجاني · تقدر تجربه لايف هنا بمفتاحك أو في وضع Demo.",
+    },
     colors: ["#7cffb2", "#ff6b6b"],
-    stack: ["Streamlit", "Python", "Groq API", "Gemini API"],
+    stack: ["6-Node Agent", "Deterministic ATS", "HITL & Critic", "Groq / Gemini BYOK"],
     link: { label: { en: "Try Live Agent →", ar: "جرّب الأداة لايف ←" }, href: "/cv-reviewer" },
   },
   {
     id: "business",
     question: { en: "Do you understand business?", ar: "تفهم في البيزنس؟" },
-    genre: "90s COMMERCIAL",
-    title: { en: "Call Now!", ar: "اتصل الآن!" },
-    line: { en: "Call now! The first ten recruiters get a free Youssef!", ar: "اتصل الآن! أول عشر recruiters ليهم يوسف هدية" },
+    genre: "PRODUCT & GROWTH",
+    title: { en: "Business & Production Web", ar: "البيزنس ومواقع الـProduction" },
+    line: { en: "An AI engineer who actually understands ROAS and shipped a live client site? Rare.", ar: "مهندس AI بيفهم في الـROAS وكمان بنى موقع عميل من الصفر؟ عملة نادرة." },
     expression: "excited",
     simple: {
-      en: "Many people see an ad, some care, a few send a WhatsApp message — and he knows how to measure every step.",
-      ar: "ناس كتير تشوف الإعلان، شوية يهتموا، وأقل يبعتوا رسالة — وبيعرف يقيس ويحسّن كل خطوة",
+      en: "Knows how ad funnels turn clicks into WhatsApp leads — and built xmegacorner.com from scratch for a real multi-brand business.",
+      ar: "فاهم إزاي الإعلانات تتحول لعملاء على WhatsApp، وكمان بنى موقع xmegacorner.com من الصفر لشبكة مراكز صيانة سيارات حقيقية.",
     },
     engineers: {
-      en: "Digital marketing & media buying background: Facebook Ads to WhatsApp/Messenger funnels, translating business metrics into AI product features.",
-      ar: "خلفية media buying و تسويق رقمي: فانلز من Facebook Ads لـWhatsApp وMessenger، وتحويل احتياجات البيزنس لميزات AI عملية",
+      en: "Built xmegacorner.com from scratch (booking flows, maintenance schedules, spare-parts catalog) alongside real-client Meta Ads → WhatsApp/Messenger funnels.",
+      ar: "تطوير xmegacorner.com من الصفر (حجز مواعيد، جداول صيانة، كتالوج قطع غيار) مع خبرة عملية في فانلز Meta Ads إلى WhatsApp/Messenger.",
     },
     fact: {
-      en: "Media buying for a real client · Also built xmegacorner.com from scratch.",
-      ar: "media buying لعميل حقيقي · وكمان طوّرت موقع xmegacorner.com من الصفر",
+      en: "Production web delivery (xmegacorner.com) + real-client media buying.",
+      ar: "موقع Production حقيقي (xmegacorner.com) + إدارة إعلانات لعملاء حقيقيين.",
     },
     colors: ["#ff4fd8", "#ffe347"],
-    stack: ["Meta Ads", "WhatsApp Funnel", "Campaign Analytics", "Growth"],
+    stack: ["Production Web", "Meta Ads", "WhatsApp Funnel", "Product Sense"],
     link: { label: { en: "xmegacorner.com ↗", ar: "xmegacorner.com ↗" }, href: "https://xmegacorner.com" },
   },
   {
     id: "journey",
     question: { en: "Where did you learn all this?", ar: "اتعلمت فين؟" },
-    genre: "ADVENTURE",
-    title: { en: "Level Map", ar: "خريطة المراحل" },
-    line: { en: "Next level is locked. You're holding the key.", ar: "المرحلة الجاية مقفولة.. مفتاحها عندك" },
+    genre: "BACKGROUND",
+    title: { en: "Background & Track Record", ar: "المسار الأكاديمي والعملي" },
+    line: { en: "CS foundation, startup shipping, and 420 hours of intensive AI engineering. Next level: your team.", ar: "أساس علوم حاسب، شغل ستارتب حقيقي، و420 ساعة تدريب AI مكثف. المرحلة الجاية: فريقك." },
     expression: "smug",
-    simple: { en: "Computer Science degree, startup experience, then an intensive 420-hour AI program.", ar: "جامعة حاسبات، وبعدين شغل startup حقيقي، وبعدين برنامج تدريبي مكثف 420 ساعة" },
+    simple: {
+      en: "Computer Science degree at Ain Shams, ~1.5 years shipping AI at a startup, plus an intensive 420-hour AI program.",
+      ar: "بكالوريوس علوم حاسب عين شمس، حوالي سنة ونص شغل في startup، وتدريب مكثف 420 ساعة في هندسة الـAI.",
+    },
     engineers: {
-      en: "B.Sc. CS at Ain Shams (GPA 3.421), Bitline AI startup (~1.5 yrs), and NTI 420h Computer Vision & LLM Engineering (DEY HireReady).",
-      ar: "بكالوريوس حاسبات عين شمس (GPA 3.421)، وشغل في Bitline AI، وتدريب NTI المكثف 420 ساعة في Computer Vision & LLM Engineering",
+      en: "B.Sc. Computer Science (Ain Shams, GPA 3.421) → Bitline AI (~1.5 yrs CV & Voice AI) → NTI 420h Computer Vision & LLM Engineering (DEY HireReady).",
+      ar: "بكالوريوس حاسبات عين شمس (GPA 3.421) ← Bitline AI (~1.5 سنة CV وVoice AI) ← برنامج NTI 420 ساعة في الرؤية الحاسوبية والـLLM Engineering.",
     },
     fact: { en: "Ain Shams CS (GPA 3.421) · Bitline AI · NTI 420h.", ar: "حاسبات عين شمس (GPA 3.421) · Bitline AI · NTI 420 ساعة" },
     colors: ["#a6ff4d", "#4dc3ff"],
@@ -172,9 +178,9 @@ export const sahm = {
 };
 
 export const hire = {
-  question: { en: "Should we hire him?", ar: "نوظفه؟" },
-  title: { en: "The End?", ar: "النهاية؟" },
-  line: { en: "If you hire him I'm out of a job… so press gently.", ar: "لو وظفتوه أنا هقعد من غير شغل.. دوس بس براحة" },
+  question: { en: "Ready to talk?", ar: "جاهز نتواصل؟" },
+  title: { en: "Let's Build Together", ar: "يلا نشتغل سوا" },
+  line: { en: "Hiring him puts me out of a job — honestly, still worth clicking.", ar: "لو وظّفته أنا هقعد من غير شغل — بس الصراحة يستاهل." },
 };
 
 export const faq: { q: T; a: T }[] = [

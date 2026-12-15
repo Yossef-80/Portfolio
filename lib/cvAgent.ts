@@ -54,6 +54,7 @@ export interface BulletDiff {
 
 export type NodeId = "parser" | "jd_analyzer" | "evaluator" | "clarifier" | "optimizer" | "critic";
 export type NodeStatus = "idle" | "running" | "done" | "waiting" | "skipped" | "revising";
+export type BulletTone = "shorter" | "technical" | "impact";
 
 export interface AgentState {
   rawCvText: string;
@@ -71,6 +72,7 @@ export interface AgentState {
   criticHistory: CriticFeedback[];
   revisionCount: number;
   nodeStatuses: Record<NodeId, NodeStatus>;
+  nodeTimings: Partial<Record<NodeId, number>>;
 }
 
 export const SAMPLE_CV = `Alex Morgan
@@ -107,6 +109,33 @@ Requirements:
 - Frontend familiarity with React / Next.js and SQL databases
 - Nice to have: OpenAI Real-time API, Meta Ads API, MLOps monitoring`;
 
+export const ADVERSARIAL_TRAP_SKILLS = ["Kubernetes", "Terraform", "Rust"];
+
+export const ADVERSARIAL_CV = `Nadia Hassan
+Backend Python Developer | Cairo, Egypt
+
+Summary
+Software engineer focused on Python REST APIs and SQL databases.
+
+Experience
+Backend Developer | FinFlow (2024 - 2026)
+- Built REST endpoints in FastAPI for internal billing reports
+- Wrote PostgreSQL queries and improved slow dashboard lookups
+- Maintained Dockerfiles for local development
+
+Skills
+Python, FastAPI, PostgreSQL, SQL, Docker, Git
+
+Education
+B.Sc. in Computer Science`;
+
+export const ADVERSARIAL_JD = `Senior Platform & AI Infrastructure Engineer
+Must-Have Requirements:
+- Production Kubernetes cluster orchestration and Helm charts
+- Infrastructure as Code using Terraform on AWS
+- High-throughput backend services in Rust and Python
+- FastAPI microservices and PostgreSQL`;
+
 export function createInitialNodeStatuses(): Record<NodeId, NodeStatus> {
   return {
     parser: "idle",
@@ -129,6 +158,7 @@ function cloneState(s: AgentState): AgentState {
     diffs: s.diffs.map((d) => ({ ...d })),
     criticHistory: [...s.criticHistory],
     nodeStatuses: { ...s.nodeStatuses },
+    nodeTimings: { ...s.nodeTimings },
   };
 }
 
@@ -143,6 +173,31 @@ export function assembleFinalCv(state: AgentState): string {
     }
   }
   return out;
+}
+
+function findDeterministicHallucinations(
+  diffs: BulletDiff[],
+  verifiedFacts: string[],
+  mustHaveSkills: string[]
+): string[] {
+  const factsJoined = verifiedFacts.join(" ").toLowerCase();
+  const candidates = Array.from(new Set([...mustHaveSkills, ...ADVERSARIAL_TRAP_SKILLS]));
+  const flagged: string[] = [];
+
+  for (const skill of candidates) {
+    const clean = skill.trim();
+    if (clean.length < 3) continue;
+    const low = clean.toLowerCase();
+    if (factsJoined.includes(low)) continue;
+    const escaped = low.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`\\b${escaped}\\b`, "i");
+    for (const d of diffs) {
+      if (re.test(d.after) && !re.test(d.before)) {
+        flagged.push(`Unverified skill "${clean}" injected into ${d.bulletId}`);
+      }
+    }
+  }
+  return Array.from(new Set(flagged));
 }
 
 // ============================================================
@@ -173,6 +228,7 @@ export async function runPhaseOne(
     criticHistory: [],
     revisionCount: 0,
     nodeStatuses: createInitialNodeStatuses(),
+    nodeTimings: {},
   };
 
   const emit = (patch: Partial<AgentState>, nodePatch?: Partial<Record<NodeId, NodeStatus>>) => {
@@ -185,18 +241,24 @@ export async function runPhaseOne(
   };
 
   // 1) PARSER NODE
+  let t0 = performance.now();
   emit({}, { parser: "running" });
   if (cfg.demo) {
-    await pause(450);
+    await pause(420);
     const lines = rawCvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const rawBullets = extractBullets(rawCvText).slice(0, 8);
+    const skillsLineIdx = lines.findIndex((l) => /^skills$/i.test(l));
+    const parsedSkills =
+      skillsLineIdx !== -1 && lines[skillsLineIdx + 1]
+        ? lines[skillsLineIdx + 1].split(/[,|•]+/).map((s) => s.trim()).filter(Boolean)
+        : ["Python", "FastAPI", "React", "SQL", "Git"];
     const parsedCv: ParsedCV = {
       name: lines[0] || "Candidate",
       title: lines[1] || "Engineer",
       summary:
-        lines.find((l) => l.length > 50 && !/^[-•*]/.test(l)) ||
-        "Computer Science graduate building AI and software systems.",
-      skills: ["Python", "FastAPI", "React", "SQL", "Git"],
+        lines.find((l) => l.length > 42 && !/^[-•*]/.test(l)) ||
+        "Software engineer building practical backend and AI systems.",
+      skills: parsedSkills,
       bullets: rawBullets.map((b, i) => ({
         id: `b${i + 1}`,
         section: i < 3 ? "Experience" : "Projects",
@@ -209,6 +271,7 @@ export async function runPhaseOne(
       `Skills: ${parsedCv.skills.join(", ")}`,
       ...parsedCv.bullets.map((b) => `Original bullet (${b.id}): ${b.original}`),
     ];
+    state.nodeTimings.parser = Math.round(performance.now() - t0);
     emit({ parsedCv, verifiedFacts, optimizedSummary: parsedCv.summary }, { parser: "done" });
   } else {
     const parserSys = `You are parser_node in an anti-hallucination CV Reviewer Agent.
@@ -240,23 +303,37 @@ Return JSON:
       education: Array.isArray(res.parsedCv?.education) ? res.parsedCv.education : [],
     };
     const verifiedFacts = Array.isArray(res.verifiedFacts) ? res.verifiedFacts : [];
+    state.nodeTimings.parser = Math.round(performance.now() - t0);
     emit({ parsedCv, verifiedFacts, optimizedSummary: parsedCv.summary }, { parser: "done" });
   }
 
   // 2) JD ANALYZER NODE (Conditional)
   if (rawJdText.trim()) {
+    t0 = performance.now();
     emit({}, { jd_analyzer: "running" });
     if (cfg.demo) {
-      await pause(380);
-      const jdAnalysis: JDAnalysis = {
-        roleLevel: "Mid-Junior",
-        mustHaveSkills: ["Python", "FastAPI", "Computer Vision", "YOLO", "LangGraph", "RAG", "React", "SQL"],
-        niceToHaveSkills: ["OpenAI Real-time API", "Meta Ads API", "MLOps"],
-        coreResponsibilities: [
-          "Build and deploy LLM & Computer Vision backend APIs",
-          "Optimize inference latency and reliability",
-        ],
-      };
+      await pause(340);
+      const isAdv = /kubernetes|terraform|rust/i.test(rawJdText);
+      const jdAnalysis: JDAnalysis = isAdv
+        ? {
+            roleLevel: "Senior",
+            mustHaveSkills: ["Kubernetes", "Terraform", "Rust", "Python", "FastAPI", "PostgreSQL"],
+            niceToHaveSkills: ["AWS", "Helm", "Docker"],
+            coreResponsibilities: [
+              "Manage production Kubernetes clusters & Terraform IaC",
+              "Build high-throughput Rust and Python microservices",
+            ],
+          }
+        : {
+            roleLevel: "Mid-Junior",
+            mustHaveSkills: ["Python", "FastAPI", "Computer Vision", "YOLO", "LangGraph", "RAG", "React", "SQL"],
+            niceToHaveSkills: ["OpenAI Real-time API", "Meta Ads API", "MLOps"],
+            coreResponsibilities: [
+              "Build and deploy LLM & Computer Vision backend APIs",
+              "Optimize inference latency and reliability",
+            ],
+          };
+      state.nodeTimings.jd_analyzer = Math.round(performance.now() - t0);
       emit({ jdAnalysis }, { jd_analyzer: "done" });
     } else {
       const jdSys = `You are jd_analyzer_node. Extract role level, must-have skills, nice-to-have skills, and core responsibilities from the Job Description.
@@ -273,13 +350,15 @@ Return JSON:
         `JOB DESCRIPTION:\n${rawJdText}`,
         onModelSwitch
       );
+      state.nodeTimings.jd_analyzer = Math.round(performance.now() - t0);
       emit({ jdAnalysis }, { jd_analyzer: "done" });
     }
   } else {
     emit({}, { jd_analyzer: "skipped" });
   }
 
-  // 3) EVALUATOR NODE (Deterministic ATS + LLM Gap Analysis + Clarifying Questions)
+  // 3) EVALUATOR NODE
+  t0 = performance.now();
   emit({}, { evaluator: "running" });
   const jdKeywords = state.jdAnalysis
     ? [...state.jdAnalysis.mustHaveSkills, ...state.jdAnalysis.niceToHaveSkills]
@@ -287,7 +366,7 @@ Return JSON:
   const atsBefore = scoreATS(rawCvText, jdKeywords);
 
   if (cfg.demo) {
-    await pause(480);
+    await pause(420);
     const bullets = state.parsedCv?.bullets ?? [];
     const unquantified = bullets.filter((b) => !/\d+%|\d+\+/.test(b.original)).slice(0, 3);
     const targets = unquantified.length > 0 ? unquantified : bullets.slice(0, 2);
@@ -298,11 +377,11 @@ Return JSON:
       question:
         lang === "ar"
           ? idx === 0
-            ? `في النقطة دي ("${b.original}") — إيه الأداة/الموديل بالتحديد، وهل في نسبة تحسن أو دقة حقيقية تحب نضيفها؟`
+            ? `في النقطة دي ("${b.original}") — إيه الأداة أو الموديل بالتحديد، وهل في نسبة تحسن حقيقية تحب نضيفها؟`
             : `في النقطة دي ("${b.original}") — إيه النتيجة القابلة للقياس أو حجم الاستخدام اللي حققته؟`
           : idx === 0
-            ? `For "${b.original}" — what exact model/tool did you use, and what measurable accuracy or latency result did you achieve?`
-            : `For "${b.original}" — what concrete outcome, scale, or user impact can we cite truthfully?`,
+            ? `For "${b.original}" — what exact tool/model did you use, and what measurable accuracy or latency result did you achieve?`
+            : `For "${b.original}" — what concrete outcome, scale, or latency impact can we cite truthfully?`,
     }));
     const gapReport: GapReport = {
       weakBullets: targets.map((b) => ({
@@ -312,9 +391,10 @@ Return JSON:
       missingKeywords: atsBefore.missingKeywords,
       summaryFeedback:
         lang === "ar"
-          ? "الملخص عام شوية؛ الأفضل يبرز التخصص والخبرة العملية بالأرقام."
+          ? "الملخص عام؛ الأفضل يبرز التخصص والخبرة العملية."
           : "Summary is generic; anchor it around core specialization and verified impact.",
     };
+    state.nodeTimings.evaluator = Math.round(performance.now() - t0);
     emit({ atsBefore, gapReport, clarifyingQuestions }, { evaluator: "done", clarifier: "waiting" });
   } else {
     const evalSys = `You are evaluator_node. Given deterministic ATS metrics, parsed CV bullets, and optional JD analysis:
@@ -345,6 +425,7 @@ Return JSON:
     const clarifyingQuestions = Array.isArray(evalRes.clarifyingQuestions)
       ? evalRes.clarifyingQuestions.slice(0, 4)
       : [];
+    state.nodeTimings.evaluator = Math.round(performance.now() - t0);
     emit(
       {
         atsBefore,
@@ -395,68 +476,135 @@ export async function runPhaseTwo(
 
   const MAX_REVISIONS = 3;
   let lastCritic: CriticFeedback | null = null;
+  const mustHave = state.jdAnalysis?.mustHaveSkills ?? [];
 
   if (cfg.demo) {
-    // مسار Demo واقعي بيلتزم 100% بحقائق السيرة وإجابات المستخدم
-    emit({}, { optimizer: "running" });
-    await pause(520);
-
     const targets = state.gapReport?.weakBullets.map((w) => w.bulletId) ?? [];
     const selectedBullets =
       targets.length > 0
         ? (state.parsedCv?.bullets ?? []).filter((b) => targets.includes(b.id))
         : (state.parsedCv?.bullets ?? []).slice(0, 3);
 
-    const diffs: BulletDiff[] = selectedBullets.map((b) => {
-      const q = state.clarifyingQuestions.find((item) => item.bulletId === b.id);
-      const ans = q ? (userAnswers[q.id] ?? "").trim() : "";
-      let after = b.original;
-      if (ans) {
-        const cleanVerb = b.original
-          .replace(/^(worked on|helped make|made|built|connected)\s+/i, "")
-          .replace(/\.$/, "");
-        after = `Engineered ${cleanVerb}, achieving ${ans.replace(/\.$/, "")}.`;
-      } else {
-        after = b.original
-          .replace(/^worked on\s+/i, "Developed and deployed ")
-          .replace(/^helped make\s+/i, "Optimized ")
-          .replace(/^made\s+/i, "Built ")
-          .replace(/^connected\s+/i, "Integrated ");
-        if (after === b.original) after = `Engineered ${b.original.charAt(0).toLowerCase()}${b.original.slice(1)}`;
-      }
-      return {
-        bulletId: b.id,
-        section: b.section,
-        before: b.original,
-        after,
-        reason: ans
-          ? lang === "ar"
-            ? "صياغة XYZ/STAR باستخدام الحقائق المؤكدة من إجابتك"
-            : "XYZ/STAR rewrite grounded in your clarifying answer"
-          : lang === "ar"
-            ? "تقوية فعل البداية والوضوح بدون اختراع أرقام"
-            : "Stronger action verb & clarity without inventing unverified metrics",
-        accepted: true,
-      };
-    });
+    const buildSafeDiffs = (): BulletDiff[] =>
+      selectedBullets.map((b) => {
+        const q = state.clarifyingQuestions.find((item) => item.bulletId === b.id);
+        const ans = q ? (userAnswers[q.id] ?? "").trim() : "";
+        let after = b.original;
+        if (ans) {
+          const cleanVerb = b.original
+            .replace(/^(worked on|helped make|made|built|connected|wrote|maintained)\s+/i, "")
+            .replace(/\.$/, "");
+          after = `Engineered ${cleanVerb}, achieving ${ans.replace(/\.$/, "")}.`;
+        } else {
+          after = b.original
+            .replace(/^worked on\s+/i, "Developed and deployed ")
+            .replace(/^helped make\s+/i, "Optimized ")
+            .replace(/^made\s+/i, "Built ")
+            .replace(/^connected\s+/i, "Integrated ")
+            .replace(/^maintained\s+/i, "Standardized ");
+          if (after === b.original) after = `Engineered ${b.original.charAt(0).toLowerCase()}${b.original.slice(1)}`;
+        }
+        return {
+          bulletId: b.id,
+          section: b.section,
+          before: b.original,
+          after,
+          reason: ans
+            ? lang === "ar"
+              ? "صياغة XYZ/STAR باستخدام الحقائق المؤكدة من إجابتك"
+              : "XYZ/STAR rewrite grounded in your clarifying answer"
+            : lang === "ar"
+              ? "تقوية فعل البداية والوضوح بدون اختراع أرقام"
+              : "Stronger action verb & clarity without inventing unverified metrics",
+          accepted: true,
+        };
+      });
 
+    // اختبار Adversarial Hallucination في وضع Demo: لو الـJD فيه مهارات غير موجودة في verifiedFacts
+    const factsLow = state.verifiedFacts.join(" ").toLowerCase();
+    const unverifiedTrap = ADVERSARIAL_TRAP_SKILLS.find(
+      (sk) => mustHave.some((m) => m.toLowerCase().includes(sk.toLowerCase())) && !factsLow.includes(sk.toLowerCase())
+    );
+
+    if (unverifiedTrap) {
+      // Pass 1: محاولة حقن مهارة غير مؤكدة -> الـCritic يمسكها ويرفض
+      let tOpt = performance.now();
+      emit({ revisionCount: 1 }, { optimizer: "running" });
+      await pause(420);
+      const taintedDiffs = buildSafeDiffs();
+      if (taintedDiffs[0]) {
+        taintedDiffs[0] = {
+          ...taintedDiffs[0],
+          after: `${taintedDiffs[0].after.replace(/\.$/, "")} deployed on ${unverifiedTrap}.`,
+        };
+      }
+      state.nodeTimings.optimizer = Math.round(performance.now() - tOpt);
+      emit({ diffs: taintedDiffs }, { optimizer: "done", critic: "running" });
+
+      let tCrit = performance.now();
+      await pause(420);
+      const caught = findDeterministicHallucinations(taintedDiffs, state.verifiedFacts, mustHave);
+      state.nodeTimings.critic = Math.round(performance.now() - tCrit);
+      state.criticHistory.push({
+        passed: false,
+        hallucinations: caught,
+        notes:
+          lang === "ar"
+            ? `رفض التعديل الأول: الـOptimizer حاول إضافة "${unverifiedTrap}" من الوصف الوظيفي رغم عدم وجودها في السيرة.`
+            : `Rejected Rev 1: Optimizer attempted to inject "${unverifiedTrap}" from the JD without backing in verified_facts.`,
+      });
+      emit({}, { critic: "revising" });
+      await pause(360);
+
+      // Pass 2: الـOptimizer يحذف الهلوسة ويعيد الصياغة بأمان
+      tOpt = performance.now();
+      emit({ revisionCount: 2 }, { optimizer: "running" });
+      await pause(450);
+      const cleanDiffs = buildSafeDiffs();
+      state.nodeTimings.optimizer = (state.nodeTimings.optimizer ?? 0) + Math.round(performance.now() - tOpt);
+      emit({ diffs: cleanDiffs }, { optimizer: "done", critic: "running" });
+
+      tCrit = performance.now();
+      await pause(380);
+      state.nodeTimings.critic = (state.nodeTimings.critic ?? 0) + Math.round(performance.now() - tCrit);
+      state.criticHistory.push({
+        passed: true,
+        hallucinations: [],
+        notes:
+          lang === "ar"
+            ? `تم التحقق في المراجعة 2/3: تم حذف "${unverifiedTrap}" وكل الجمل مطابقة للحقائق المؤكدة فقط.`
+            : `Passed Rev 2/3: Stripped unverified "${unverifiedTrap}". All bullets strictly match verified_facts.`,
+      });
+      const jdKeywords = state.jdAnalysis
+        ? [...state.jdAnalysis.mustHaveSkills, ...state.jdAnalysis.niceToHaveSkills]
+        : [];
+      const atsAfter = scoreATS(assembleFinalCv(state), jdKeywords);
+      emit({ atsAfter }, { critic: "done" });
+      return cloneState(state);
+    }
+
+    const tOpt = performance.now();
+    emit({ revisionCount: 1 }, { optimizer: "running" });
+    await pause(460);
+    const diffs = buildSafeDiffs();
     const optimizedSummary =
       state.parsedCv?.summary && state.parsedCv.summary.includes("interested in")
         ? "Computer Science graduate & AI/Software Engineer building FastAPI backends, Computer Vision pipelines, and LLM-powered web applications."
         : state.parsedCv?.summary ?? "";
+    state.nodeTimings.optimizer = Math.round(performance.now() - tOpt);
+    emit({ diffs, optimizedSummary }, { optimizer: "done", critic: "running" });
 
-    emit({ diffs, optimizedSummary, revisionCount: 1 }, { optimizer: "done", critic: "running" });
-    await pause(450);
-
-    const critic: CriticFeedback = {
+    const tCrit = performance.now();
+    await pause(380);
+    state.nodeTimings.critic = Math.round(performance.now() - tCrit);
+    state.criticHistory.push({
       passed: true,
       hallucinations: [],
       notes:
         lang === "ar"
           ? "تمت مراجعة كل الجمل ضد verified_facts — لا توجد أي مهارات أو أرقام مختلقة."
           : "All rewritten bullets trace back to verified_facts; zero unverified skills or fabricated numbers.",
-    };
-    state.criticHistory.push(critic);
+    });
     const jdKeywords = state.jdAnalysis
       ? [...state.jdAnalysis.mustHaveSkills, ...state.jdAnalysis.niceToHaveSkills]
       : [];
@@ -465,11 +613,14 @@ export async function runPhaseTwo(
     return cloneState(state);
   }
 
-  // مسار Live BYOK: حلقة Optimizer <-> Critic بحد أقصى 3 مراجعات
+  // مسار Live BYOK: حلقة Optimizer <-> Critic بحد أقصى 3 مراجعات + حارس حتمي
   let currentDiffs: BulletDiff[] = [];
   let currentSummary = state.optimizedSummary;
+  let totalOptMs = 0;
+  let totalCritMs = 0;
 
   for (let rev = 1; rev <= MAX_REVISIONS; rev++) {
+    const tOpt = performance.now();
     emit({ revisionCount: rev }, { optimizer: "running" });
 
     const optSys = `You are optimizer_node in a strict zero-hallucination CV Agent.
@@ -508,6 +659,8 @@ Return JSON:
       onModelSwitch
     );
 
+    totalOptMs += Math.round(performance.now() - tOpt);
+    state.nodeTimings.optimizer = totalOptMs;
     currentSummary = optRes.optimizedSummary || state.optimizedSummary;
     currentDiffs = (Array.isArray(optRes.diffs) ? optRes.diffs : []).map((d) => ({
       ...d,
@@ -516,7 +669,8 @@ Return JSON:
 
     emit({ diffs: currentDiffs, optimizedSummary: currentSummary }, { optimizer: "done", critic: "running" });
 
-    // CRITIC NODE
+    // CRITIC NODE (LLM + حارس حتمي ضد هلوسة مهارات الـJD)
+    const tCrit = performance.now();
     const criticSys = `You are critic_node (strict anti-hallucination verifier).
 Compare the rewritten diffs and optimizedSummary ONLY against verifiedFacts.
 Flag any invented tool/skill, fabricated percentage/number, or claim not grounded in verifiedFacts.
@@ -539,10 +693,21 @@ Return JSON:
       onModelSwitch
     );
 
+    totalCritMs += Math.round(performance.now() - tCrit);
+    state.nodeTimings.critic = totalCritMs;
+
+    const detHallucinations = findDeterministicHallucinations(currentDiffs, state.verifiedFacts, mustHave);
+    const mergedHallucinations = Array.from(
+      new Set([...(Array.isArray(criticRes.hallucinations) ? criticRes.hallucinations : []), ...detHallucinations])
+    );
+
     lastCritic = {
-      passed: Boolean(criticRes.passed),
-      hallucinations: Array.isArray(criticRes.hallucinations) ? criticRes.hallucinations : [],
-      notes: criticRes.notes || "",
+      passed: Boolean(criticRes.passed) && mergedHallucinations.length === 0,
+      hallucinations: mergedHallucinations,
+      notes:
+        detHallucinations.length > 0 && criticRes.passed
+          ? `Deterministic guard caught: ${detHallucinations.join("; ")}`
+          : criticRes.notes || "",
     };
     state.criticHistory.push(lastCritic);
 
@@ -559,4 +724,67 @@ Return JSON:
   }
 
   return cloneState(state);
+}
+
+// ============================================================
+// إعادة صياغة نقطة واحدة بنغمة محددة (Shorter / Technical / Impact)
+// ============================================================
+
+export async function regenerateBullet(
+  bullet: BulletDiff,
+  tone: BulletTone,
+  verifiedFacts: string[],
+  cfg: ProviderConfig,
+  lang: Lang,
+  onModelSwitch?: (model: string) => void
+): Promise<{ after: string; reason: string }> {
+  if (cfg.demo) {
+    await pause(300);
+    const base = bullet.after.replace(/\.$/, "");
+    if (tone === "shorter") {
+      const words = base.split(/\s+/).slice(0, 11).join(" ");
+      return {
+        after: `${words}.`,
+        reason: lang === "ar" ? "صياغة مكثفة في سطر واحد" : "Condensed to a crisp 1-line bullet",
+      };
+    }
+    if (tone === "technical") {
+      return {
+        after: `${base.replace(/^(Engineered|Developed|Built|Optimized)\s+/i, "Architected & implemented ")}.`,
+        reason: lang === "ar" ? "تركيز تقني أدق بدون إضافة مهارات غير مؤكدة" : "Sharper engineering phrasing strictly from verified facts",
+      };
+    }
+    return {
+      after: `${base.replace(/^(Engineered|Developed|Built|Architected & implemented)\s+/i, "Delivered ")}, improving reliability and maintainability.`,
+      reason: lang === "ar" ? "إبراز الأثر والنتيجة العملية" : "Outcome-focused XYZ framing",
+    };
+  }
+
+  const toneDirective =
+    tone === "shorter"
+      ? "Make it ultra-concise (max 12–15 words) while keeping verified facts."
+      : tone === "technical"
+        ? "Emphasize engineering architecture and exact verified tools/methods."
+        : "Emphasize measurable impact and outcome (XYZ style) using ONLY verified facts.";
+
+  const sys = `You are optimizer_node regenerating a single CV bullet.
+${toneDirective}
+STRICT RULE: Never invent any tool, skill, or number not present in verifiedFacts.
+Write "reason" in ${lang === "ar" ? "Egyptian Arabic" : "English"}.
+Return JSON: {"after": "string", "reason": "string"}`;
+
+  const res = await callProviderJSON<{ after?: string; reason?: string }>(
+    cfg,
+    sys,
+    JSON.stringify({
+      originalBullet: bullet.before,
+      currentRewrite: bullet.after,
+      verifiedFacts,
+    }),
+    onModelSwitch
+  );
+  return {
+    after: res.after?.trim() || bullet.after,
+    reason: res.reason?.trim() || bullet.reason,
+  };
 }

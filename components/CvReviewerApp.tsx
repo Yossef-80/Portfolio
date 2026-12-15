@@ -2,50 +2,37 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ChangeEvent, type DragEvent } from "react";
-import Fahim from "./Fahim";
-import type { Expression, Lang } from "@/lib/copy";
+import type { Lang } from "@/lib/copy";
 import { extractBullets, scoreATS } from "@/lib/atsScorer";
 import {
+  ADVERSARIAL_CV,
+  ADVERSARIAL_JD,
   assembleFinalCv,
   createInitialNodeStatuses,
+  regenerateBullet,
   runPhaseOne,
   runPhaseTwo,
   SAMPLE_CV,
   SAMPLE_JD,
   type AgentState,
+  type BulletTone,
   type NodeId,
   type NodeStatus,
 } from "@/lib/cvAgent";
+import { extractDocumentText } from "@/lib/docParser";
 import { fetchProviderModels, getProviderMeta, PROVIDERS, type ProviderId } from "@/lib/llmProviders";
 import "./cv-reviewer.css";
 
-interface PdfViewportPage {
-  getTextContent: () => Promise<{ items: { str?: string }[] }>;
-}
-interface PdfDoc {
-  numPages: number;
-  getPage: (n: number) => Promise<PdfViewportPage>;
-}
-interface PdfJsLib {
-  GlobalWorkerOptions: { workerSrc: string };
-  getDocument: (src: { data: ArrayBuffer }) => { promise: Promise<PdfDoc> };
+interface HistoryEntry {
+  id: string;
+  savedAt: string;
+  label: string;
+  beforeScore: number;
+  afterScore: number;
+  state: AgentState;
 }
 
-async function extractPdfText(file: File): Promise<string> {
-  const buf = await file.arrayBuffer();
-  const cdnUrl = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/+esm";
-  const pdfjs = (await import(/* webpackIgnore: true */ cdnUrl)) as unknown as PdfJsLib;
-  pdfjs.GlobalWorkerOptions.workerSrc =
-    "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.8.69/build/pdf.worker.min.mjs";
-  const doc = await pdfjs.getDocument({ data: buf }).promise;
-  const pages: string[] = [];
-  for (let i = 1; i <= doc.numPages; i++) {
-    const page = await doc.getPage(i);
-    const content = await page.getTextContent();
-    pages.push(content.items.map((it) => it.str ?? "").join(" "));
-  }
-  return pages.join("\n").replace(/[ \t]{2,}/g, " ").trim();
-}
+const HISTORY_KEY = "redpen_history_v1";
 
 const NODE_META: { id: NodeId; label: { en: string; ar: string } }[] = [
   { id: "parser", label: { en: "Parser", ar: "التحليل" } },
@@ -65,64 +52,9 @@ const STATUS_LABEL: Record<NodeStatus, { en: string; ar: string }> = {
   revising: { en: "Revising", ar: "مراجعة" },
 };
 
-/* أيقونات SVG نظيفة */
-const IconArrowBack = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M19 12H5M12 19l-7-7 7-7" />
-  </svg>
-);
-const IconUpload = () => (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7cffb2" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" />
-  </svg>
-);
-const IconEye = ({ off }: { off?: boolean }) => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    {off ? (
-      <>
-        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-        <line x1="1" y1="1" x2="23" y2="23" />
-      </>
-    ) : (
-      <>
-        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-        <circle cx="12" cy="12" r="3" />
-      </>
-    )}
-  </svg>
-);
-const IconShield = () => (
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    <path d="m9 12 2 2 4-4" />
-  </svg>
-);
-
-function ScoreGauge({ score, label }: { score: number; label: string }) {
-  const r = 42;
-  const circ = 2 * Math.PI * r;
-  const offset = circ * (1 - Math.max(0, Math.min(100, score)) / 100);
-  const stroke = score >= 75 ? "#7cffb2" : score >= 50 ? "#fbbf24" : "#ff6b6b";
-  return (
-    <svg viewBox="0 0 104 104" className="gauge-svg" aria-hidden="true">
-      <circle cx="52" cy="52" r={r} fill="none" stroke="rgba(255,255,255,0.09)" strokeWidth="8" />
-      <circle
-        cx="52"
-        cy="52"
-        r={r}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="8"
-        strokeLinecap="round"
-        strokeDasharray={circ}
-        strokeDashoffset={offset}
-        transform="rotate(-90 52 52)"
-        className="gauge-ring"
-      />
-      <text x="52" y="54" textAnchor="middle" fontSize="25" fontWeight="800" fill="#f8fafc">{score}</text>
-      <text x="52" y="70" textAnchor="middle" fontSize="9.5" fontWeight="700" fill={stroke} letterSpacing="1.2">{label}</text>
-    </svg>
-  );
+function fmtMs(ms?: number) {
+  if (!ms) return "";
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
 export default function CvReviewerApp() {
@@ -147,6 +79,7 @@ export default function CvReviewerApp() {
 
   const [inputTab, setInputTab] = useState<"cv" | "jd">("cv");
   const [outputTab, setOutputTab] = useState<"diffs" | "final" | "audit">("diffs");
+  const [cvFormat, setCvFormat] = useState<"ats" | "plain">("ats");
   const [cvText, setCvText] = useState("");
   const [jdText, setJdText] = useState("");
   const [fileName, setFileName] = useState("");
@@ -156,8 +89,11 @@ export default function CvReviewerApp() {
   const [agent, setAgent] = useState<AgentState | null>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [regenId, setRegenId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useEffect(() => {
     try {
@@ -167,10 +103,52 @@ export default function CvReviewerApp() {
       });
       setKeys(saved);
       if (saved.groq) setDrawerOpen(false);
+      const rawHist = localStorage.getItem(HISTORY_KEY);
+      if (rawHist) setHistory(JSON.parse(rawHist) as HistoryEntry[]);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const saveToHistory = (completed: AgentState) => {
+    if (!completed.atsBefore || !completed.atsAfter) return;
+    const entry: HistoryEntry = {
+      id: `${Date.now()}`,
+      savedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      label: completed.parsedCv?.name || "CV Review",
+      beforeScore: completed.atsBefore.score,
+      afterScore: completed.atsAfter.score,
+      state: completed,
+    };
+    setHistory((prev) => {
+      const next = [entry, ...prev].slice(0, 3);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const clearHistory = () => {
+    setHistory([]);
+    setHistoryOpen(false);
+    try {
+      localStorage.removeItem(HISTORY_KEY);
     } catch {
       // ignore
     }
-  }, []);
+  };
+
+  const loadHistoryEntry = (entry: HistoryEntry) => {
+    setCvText(entry.state.rawCvText);
+    setJdText(entry.state.rawJdText);
+    setAgent(entry.state);
+    setAnswers(entry.state.userAnswers);
+    setOutputTab("diffs");
+    setHistoryOpen(false);
+  };
 
   const currentMeta = getProviderMeta(provider);
   const currentKey = keys[provider];
@@ -200,7 +178,6 @@ export default function CvReviewerApp() {
     }
   };
 
-  // جلب الموديلات المتاحة تلقائياً بعد إدخال المفتاح
   useEffect(() => {
     if (demoMode) return;
     if (!currentKey.trim() && provider !== "openrouter") {
@@ -237,33 +214,29 @@ export default function CvReviewerApp() {
   const processFile = async (file: File) => {
     setError("");
     setFileName(file.name);
-    if (file.name.toLowerCase().endsWith(".pdf")) {
-      setParsingFile(true);
-      try {
-        const text = await extractPdfText(file);
-        if (text.length < 40) {
-          setError(
-            lang === "ar"
-              ? "ملف الـPDF يبدو كصورة أو فارغ — الصق نص الـCV مباشرة بالأسفل."
-              : "This PDF appears image-only or empty — paste your CV text directly below."
-          );
-        } else {
-          setCvText(text);
-          setInputTab("cv");
-        }
-      } catch {
+    setParsingFile(true);
+    try {
+      const text = await extractDocumentText(file);
+      if (text.length < 40) {
         setError(
           lang === "ar"
-            ? "تعذّر قراءة الـPDF تلقائياً — الصق نص الـCV مباشرة بالأسفل."
-            : "Could not parse PDF automatically — paste your CV text directly below."
+            ? "الملف فارغ أو عبارة عن صورة فقط — الصق نص الـCV مباشرة."
+            : "Document appears image-only or empty — paste your CV text directly."
         );
-      } finally {
-        setParsingFile(false);
+      } else {
+        setCvText(text);
+        setInputTab("cv");
       }
-    } else {
-      const text = await file.text();
-      setCvText(text);
-      setInputTab("cv");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : lang === "ar"
+            ? "تعذّر قراءة الملف — الصق النص مباشرة."
+            : "Could not parse file — paste your CV text directly."
+      );
+    } finally {
+      setParsingFile(false);
     }
   };
 
@@ -292,8 +265,8 @@ export default function CvReviewerApp() {
     if (cvText.trim().length < 40) {
       setError(
         lang === "ar"
-          ? "اكتب أو ارفع نص الـCV أولاً (أو اضغط «Sample CV»)."
-          : "Paste or upload your CV first (or click 'Sample CV')."
+          ? "اكتب أو ارفع نص الـCV أولاً (أو اضغط Sample CV)."
+          : "Paste or upload your CV first, or click Sample CV."
       );
       return;
     }
@@ -301,8 +274,8 @@ export default function CvReviewerApp() {
       setDrawerOpen(true);
       setError(
         lang === "ar"
-          ? `أدخل مفتاح ${currentMeta.name} الأول أو فعّل وضع التجربة (Demo Mode).`
-          : `Enter your ${currentMeta.name} API key first, or switch to Demo Mode.`
+          ? `أدخل مفتاح ${currentMeta.name} أو فعّل Demo Mode.`
+          : `Enter your ${currentMeta.name} API key or enable Demo Mode.`
       );
       return;
     }
@@ -316,10 +289,11 @@ export default function CvReviewerApp() {
       if (res.clarifyingQuestions.length === 0) {
         const finalRes = await runPhaseTwo(res, {}, cfg, lang, (next) => setAgent(next), onModelSwitch);
         setAgent(finalRes);
+        saveToHistory(finalRes);
         setOutputTab("diffs");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to analyze CV.");
+      setError(err instanceof Error ? err.message : "Analysis failed.");
     } finally {
       setBusy(false);
     }
@@ -340,26 +314,59 @@ export default function CvReviewerApp() {
         onModelSwitch
       );
       setAgent(finalRes);
+      saveToHistory(finalRes);
       setOutputTab("diffs");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed during optimization.");
+      setError(err instanceof Error ? err.message : "Optimization failed.");
     } finally {
       setBusy(false);
     }
   };
 
+  const recomputeAtsAfter = (state: AgentState): AgentState => {
+    const jdKeywords = state.jdAnalysis
+      ? [...state.jdAnalysis.mustHaveSkills, ...state.jdAnalysis.niceToHaveSkills]
+      : [];
+    return {
+      ...state,
+      atsAfter: scoreATS(assembleFinalCv(state), jdKeywords),
+    };
+  };
+
   const toggleDiff = (bulletId: string) => {
     if (!agent) return;
     const nextDiffs = agent.diffs.map((d) => (d.bulletId === bulletId ? { ...d, accepted: !d.accepted } : d));
-    const nextState: AgentState = { ...agent, diffs: nextDiffs };
-    const jdKeywords = nextState.jdAnalysis
-      ? [...nextState.jdAnalysis.mustHaveSkills, ...nextState.jdAnalysis.niceToHaveSkills]
-      : [];
-    nextState.atsAfter = scoreATS(assembleFinalCv(nextState), jdKeywords);
-    setAgent(nextState);
+    setAgent(recomputeAtsAfter({ ...agent, diffs: nextDiffs }));
   };
 
-  // تقييم ATS فوري أثناء الكتابة قبل تشغيل الـAgent
+  const handleRegen = async (bulletId: string, tone: BulletTone) => {
+    if (!agent) return;
+    const target = agent.diffs.find((d) => d.bulletId === bulletId);
+    if (!target) return;
+    setError("");
+    setRegenId(bulletId);
+    try {
+      const cfg = { provider, apiKey: currentKey, model, demo: demoMode };
+      const res = await regenerateBullet(target, tone, agent.verifiedFacts, cfg, lang, onModelSwitch);
+      const nextDiffs = agent.diffs.map((d) =>
+        d.bulletId === bulletId ? { ...d, after: res.after, reason: res.reason, accepted: true } : d
+      );
+      setAgent(recomputeAtsAfter({ ...agent, diffs: nextDiffs }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Regeneration failed.");
+    } finally {
+      setRegenId(null);
+    }
+  };
+
+  const loadAdversarial = () => {
+    setCvText(ADVERSARIAL_CV);
+    setJdText(ADVERSARIAL_JD);
+    setAgent(null);
+    setInputTab("cv");
+    setError("");
+  };
+
   const livePreviewATS = useMemo(() => {
     const jdWords = jdText
       .split(/[\s,;()]+/)
@@ -372,19 +379,26 @@ export default function CvReviewerApp() {
   const liveBulletsCount = useMemo(() => extractBullets(cvText).length, [cvText]);
   const finalCvText = useMemo(() => (agent ? assembleFinalCv(agent) : ""), [agent]);
   const nodeStatuses = agent?.nodeStatuses ?? createInitialNodeStatuses();
+  const nodeTimings = agent?.nodeTimings ?? {};
   const isWaitingHitl = agent?.nodeStatuses.clarifier === "waiting";
   const hasResults = Boolean(agent && agent.atsAfter);
   const lastCritic = agent?.criticHistory[agent.criticHistory.length - 1];
   const engineReady = demoMode || Boolean(currentKey.trim());
+  const activeATS = hasResults && agent?.atsAfter ? agent.atsAfter : livePreviewATS;
 
-  const activeScore = hasResults && agent?.atsAfter ? agent.atsAfter.score : livePreviewATS.score;
-  const fahimMood: Expression = isWaitingHitl
-    ? "scared"
-    : hasResults && activeScore >= 75
-      ? "smug"
-      : busy
-        ? "shocked"
-        : "excited";
+  // تجميع أقسام السيرة لورقة Harvard ATS PDF
+  const resumeSections = useMemo(() => {
+    if (!agent?.parsedCv) return [];
+    const diffMap = new Map(agent.diffs.map((d) => [d.bulletId, d]));
+    const bySec = new Map<string, string[]>();
+    for (const b of agent.parsedCv.bullets) {
+      const d = diffMap.get(b.id);
+      const text = d && d.accepted ? d.after : b.original;
+      const sec = b.section || "Experience";
+      bySec.set(sec, [...(bySec.get(sec) ?? []), text]);
+    }
+    return Array.from(bySec.entries());
+  }, [agent]);
 
   const copyFinal = async () => {
     if (!finalCvText) return;
@@ -404,58 +418,94 @@ export default function CvReviewerApp() {
   };
 
   return (
-    <div className="studio" dir={dir}>
-      <header className="studio-head">
-        <div className="studio-head__inner">
-          <div className="studio-brand">
-            <Link href="/" className="studio-back">
-              <IconArrowBack />
-              <span>{lang === "en" ? "Portfolio" : "البورتفوليو"}</span>
+    <div className="rp" dir={dir}>
+      <header className="rp-head">
+        <div className="rp-head__inner">
+          <div className="rp-head__left">
+            <Link href="/" className="rp-btn rp-btn--sm">
+              {lang === "en" ? "← Portfolio" : "→ البورتفوليو"}
             </Link>
-            <div className="studio-title">
-              <Fahim expression={fahimMood} size={36} director trackMouse={false} />
-              <div>
-                <strong>{lang === "en" ? "The Red Pen · AI CV Studio" : "القلم الأحمر · استوديو الـCV"}</strong>
-                <small>{lang === "en" ? "BYOK 6-Node Agent · Zero Hallucination" : "وكيل ذكي بمفتاحك الشخصي · بدون هلوسة"}</small>
-              </div>
-            </div>
+            <span className="rp-mark">
+              <span className="rp-mark__sq" aria-hidden="true" />
+              <span>RedPen · CV Agent</span>
+            </span>
           </div>
 
-          <div className="studio-head__right">
+          <div className="rp-head__right">
+            <div className="rp-hist-wrap">
+              <button
+                type="button"
+                className="rp-btn rp-btn--sm rp-num"
+                onClick={() => setHistoryOpen((o) => !o)}
+              >
+                {lang === "en" ? `History (${history.length})` : `السجل (${history.length})`}
+              </button>
+              {historyOpen && (
+                <div className="rp-hist-menu">
+                  {history.length === 0 ? (
+                    <span className="rp-note">
+                      {lang === "en" ? "No saved runs yet." : "لا يوجد سجل محفوظ بعد."}
+                    </span>
+                  ) : (
+                    <>
+                      {history.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          className="rp-hist-item"
+                          onClick={() => loadHistoryEntry(h)}
+                        >
+                          <div>
+                            <strong>{h.label}</strong>
+                            <small className="rp-num">{h.savedAt}</small>
+                          </div>
+                          <span className="rp-badge is-ok rp-num">
+                            {h.beforeScore} → {h.afterScore}
+                          </span>
+                        </button>
+                      ))}
+                      <button type="button" className="rp-linkbtn" onClick={clearHistory}>
+                        {lang === "en" ? "Clear history" : "مسح السجل"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              className={`engine-pill ${engineReady ? "is-ready" : ""}`}
+              className="rp-btn rp-btn--sm"
               onClick={() => setDrawerOpen((o) => !o)}
               aria-expanded={drawerOpen}
             >
-              <span className="engine-dot" />
+              <span className={`rp-dot ${engineReady ? "is-ready" : ""}`} />
               <span>
                 {demoMode
-                  ? lang === "en" ? "Demo Mode" : "وضع التجربة"
+                  ? "Demo Mode"
                   : currentKey.trim()
                     ? `${currentMeta.name} · ${model.split("/").pop()}`
-                    : lang === "en" ? `Connect ${currentMeta.name} Key` : `اربط مفتاح ${currentMeta.name}`}
+                    : lang === "en" ? `Set ${currentMeta.name} Key` : `مفتاح ${currentMeta.name}`}
               </span>
-              <span className="engine-chev">{drawerOpen ? "▲" : "▼"}</span>
             </button>
 
-            <div className="toggle" role="group" aria-label="Language">
+            <div className="rp-lang" role="group" aria-label="Language">
               <button className={lang === "en" ? "is-on" : ""} onClick={() => setLang("en")}>EN</button>
-              <button className={lang === "ar" ? "is-on" : ""} onClick={() => setLang("ar")}>مصري</button>
+              <button className={lang === "ar" ? "is-on" : ""} onClick={() => setLang("ar")}>عربي</button>
             </div>
           </div>
         </div>
       </header>
 
-      <main className="studio-main">
+      <main className="rp-main">
         {drawerOpen && (
-          <section className="byok-drawer" aria-label="AI Provider Settings">
-            <div className="byok-tabs" role="group" aria-label="LLM Providers">
+          <section className="rp-byok" aria-label="Provider Configuration">
+            <div className="rp-prov-tabs" role="group" aria-label="LLM Providers">
               {PROVIDERS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
-                  className={`byok-tab ${!demoMode && provider === p.id ? "is-on" : ""}`}
+                  className={`rp-prov-tab ${!demoMode && provider === p.id ? "is-on" : ""}`}
                   onClick={() => selectProvider(p.id)}
                 >
                   <strong>{p.name}</strong>
@@ -464,103 +514,84 @@ export default function CvReviewerApp() {
               ))}
               <button
                 type="button"
-                className={`byok-tab ${demoMode ? "is-on" : ""}`}
+                className={`rp-prov-tab ${demoMode ? "is-on" : ""}`}
                 onClick={() => {
                   setDemoMode(true);
                   setError("");
                 }}
               >
-                <strong>{lang === "en" ? "Demo Mode" : "وضع التجربة"}</strong>
-                <span>{lang === "en" ? "No API key" : "بدون مفتاح"}</span>
+                <strong>{lang === "en" ? "Demo" : "تجربة"}</strong>
+                <span>{lang === "en" ? "No key" : "بدون مفتاح"}</span>
               </button>
             </div>
 
             {!demoMode ? (
               <>
-                <div className="byok-cta">
-                  <div>
-                    <strong>
-                      {lang === "en"
-                        ? `Get your ${currentMeta.name} API key in 30 seconds`
-                        : `هات مفتاح ${currentMeta.name} في 30 ثانية`}
-                    </strong>
-                    <small>{currentMeta.hint[lang]}</small>
-                  </div>
-                  <a className="s-primary" href={currentMeta.keyUrl} target="_blank" rel="noreferrer">
-                    {lang === "en" ? `Get ${currentMeta.name} Key ↗` : `صفحة مفاتيح ${currentMeta.name} ↗`}
+                <div className="rp-byok-row">
+                  <a className="rp-btn rp-btn--primary" href={currentMeta.keyUrl} target="_blank" rel="noreferrer">
+                    {lang === "en" ? `Get ${currentMeta.name} Key ↗` : `جلب مفتاح ${currentMeta.name} ↗`}
                   </a>
-                </div>
 
-                <div className="byok-fields">
-                  <div className="s-field">
-                    <div className="s-field__top">
+                  <div className="rp-field">
+                    <div className="rp-field__top">
                       <label htmlFor="api-key-input">
                         {lang === "en" ? `${currentMeta.name} API Key` : `مفتاح ${currentMeta.name}`}
                       </label>
                       {modelState === "loading" && (
-                        <span className="s-status">{lang === "en" ? "Checking key & loading models…" : "جاري فحص المفتاح…"}</span>
+                        <span className="rp-status">{lang === "en" ? "Checking…" : "جاري الفحص…"}</span>
                       )}
                       {modelState === "ready" && (
-                        <span className="s-status is-ok">
-                          {lang === "en" ? `✓ ${modelNotice} models available` : `✓ ${modelNotice} موديل متاح`}
+                        <span className="rp-status is-ok rp-num">
+                          {lang === "en" ? `${modelNotice} models` : `${modelNotice} موديل`}
                         </span>
                       )}
                       {modelState === "error" && (
-                        <span className="s-status is-err">{modelNotice}</span>
+                        <span className="rp-status is-err">{modelNotice}</span>
                       )}
                     </div>
-                    <div className="s-inputrow">
+                    <div className="rp-inputrow">
                       <input
                         id="api-key-input"
-                        className="s-input"
+                        className="rp-input"
                         type={showKey ? "text" : "password"}
                         placeholder={currentMeta.keyPlaceholder}
                         value={currentKey}
                         onChange={(e) => updateKey(e.target.value)}
                         autoComplete="off"
                       />
-                      <button
-                        type="button"
-                        className="s-iconbtn"
-                        onClick={() => setShowKey((s) => !s)}
-                        aria-label={showKey ? "Hide key" : "Show key"}
-                      >
-                        <IconEye off={showKey} />
+                      <button type="button" className="rp-btn rp-btn--sm" onClick={() => setShowKey((s) => !s)}>
+                        {showKey ? (lang === "en" ? "Hide" : "إخفاء") : (lang === "en" ? "Show" : "إظهار")}
                       </button>
                       {currentKey && (
-                        <button type="button" className="s-iconbtn" onClick={() => updateKey("")}>
+                        <button type="button" className="rp-btn rp-btn--sm" onClick={() => updateKey("")}>
                           {lang === "en" ? "Clear" : "مسح"}
                         </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="s-field">
-                    <div className="s-field__top">
+                  <div className="rp-field">
+                    <div className="rp-field__top">
                       <label htmlFor="model-select">{lang === "en" ? "Model" : "الموديل"}</label>
-                      <button
-                        type="button"
-                        className="s-linkbtn"
-                        onClick={() => setCustomModel((v) => !v)}
-                      >
+                      <button type="button" className="rp-linkbtn" onClick={() => setCustomModel((v) => !v)}>
                         {customModel
-                          ? lang === "en" ? "Use list" : "اختار من القائمة"
-                          : lang === "en" ? "Type custom ID" : "اكتب اسم موديل"}
+                          ? lang === "en" ? "List" : "قائمة"
+                          : lang === "en" ? "Custom ID" : "مخصص"}
                       </button>
                     </div>
-                    <div className="s-inputrow">
+                    <div className="rp-inputrow">
                       {customModel ? (
                         <input
                           id="model-select"
-                          className="s-input"
+                          className="rp-input"
                           value={model}
                           onChange={(e) => setModel(e.target.value)}
-                          placeholder="e.g. llama-3.1-8b-instant"
+                          placeholder="llama-3.1-8b-instant"
                         />
                       ) : (
                         <select
                           id="model-select"
-                          className="s-select"
+                          className="rp-select"
                           value={modelOptions.includes(model) ? model : modelOptions[0]}
                           onChange={(e) => setModel(e.target.value)}
                         >
@@ -571,10 +602,10 @@ export default function CvReviewerApp() {
                       )}
                       <button
                         type="button"
-                        className="s-iconbtn"
+                        className="rp-btn rp-btn--sm"
                         disabled={modelState === "loading" || (!currentKey.trim() && provider !== "openrouter")}
                         onClick={() => void refreshModels(provider, currentKey)}
-                        title={lang === "en" ? "Refresh available models" : "تحديث الموديلات المتاحة"}
+                        title="Refresh models"
                       >
                         ↻
                       </button>
@@ -582,82 +613,73 @@ export default function CvReviewerApp() {
                   </div>
                 </div>
 
-                <div className="byok-foot">
-                  <span>
-                    {lang === "en"
-                      ? `Stored in sessionStorage only · Sent directly to ${currentMeta.name}. Auto-fallback enabled if a model returns 404.`
-                      : `المفتاح محفوظ في sessionStorage فقط · يُرسل مباشرة لـ ${currentMeta.name} مع تبديل تلقائي لو موديل غير متاح.`}
-                  </span>
-                </div>
+                <p className="rp-note">
+                  {currentMeta.hint[lang]} ·{" "}
+                  {lang === "en"
+                    ? `Key stays in sessionStorage only and talks directly to ${currentMeta.name}. Auto-fallback enabled on 404.`
+                    : `المفتاح محفوظ في sessionStorage فقط ويُرسل مباشرة لـ ${currentMeta.name} مع تبديل تلقائي عند 404.`}
+                </p>
               </>
             ) : (
-              <div className="byok-foot">
-                <span>
-                  {lang === "en"
-                    ? "Offline Demo Mode active: runs the full 6-node pipeline & deterministic ATS scorer locally without any API key."
-                    : "وضع التجربة المحلي شغّال: يشغّل مراحل الوكيل الستة وحساب ATS بدون الحاجة لمفتاح API."}
-                </span>
-              </div>
+              <p className="rp-note">
+                {lang === "en"
+                  ? "Local Demo Mode: simulates the 6-node LangGraph pipeline, deterministic ATS scoring, and adversarial Critic loop without an API key."
+                  : "وضع التجربة المحلي: يحاكي الـ6 مراحل وحساب ATS واختبار منع الهلوسة بدون مفتاح API."}
+              </p>
             )}
           </section>
         )}
 
-        <div className="studio-grid">
-          {/* العمود الأيسر: المحرر ورفع الملف */}
-          <section className="pane pane--left">
-            <div className="pane__bar">
-              <div className="seg-tabs" role="tablist">
+        <div className="rp-grid">
+          {/* العمود الأيسر: إدخال السيرة والوظيفة */}
+          <section className="rp-pane rp-pane--left">
+            <div className="rp-pane__bar">
+              <div className="rp-tabs" role="tablist">
                 <button
                   type="button"
                   role="tab"
                   aria-selected={inputTab === "cv"}
-                  className={`seg-tab ${inputTab === "cv" ? "is-on" : ""}`}
+                  className={`rp-tab ${inputTab === "cv" ? "is-on" : ""}`}
                   onClick={() => setInputTab("cv")}
                 >
-                  <span>{lang === "en" ? "Resume / CV" : "السيرة الذاتية"}</span>
-                  {cvText.trim().length > 0 && <span className="seg-dot" />}
+                  <span>{lang === "en" ? "Resume" : "السيرة الذاتية"}</span>
+                  {cvText.trim().length > 0 && <span className="rp-tab__dot" />}
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={inputTab === "jd"}
-                  className={`seg-tab ${inputTab === "jd" ? "is-on" : ""}`}
+                  className={`rp-tab ${inputTab === "jd" ? "is-on" : ""}`}
                   onClick={() => setInputTab("jd")}
                 >
-                  <span>{lang === "en" ? "Target Job (Optional)" : "الوصف الوظيفي"}</span>
-                  {jdText.trim().length > 0 && <span className="seg-dot" />}
+                  <span>{lang === "en" ? "Job Description" : "الوصف الوظيفي"}</span>
+                  {jdText.trim().length > 0 && <span className="rp-tab__dot" />}
                 </button>
               </div>
 
-              <div className="s-inputrow">
-                <button
-                  type="button"
-                  className="s-iconbtn"
-                  onClick={() => {
-                    setCvText(SAMPLE_CV);
-                    setInputTab("cv");
-                  }}
-                >
-                  {lang === "en" ? "Sample CV" : "CV تجريبي"}
+              <div className="rp-inputrow">
+                <button type="button" className="rp-btn rp-btn--sm" onClick={() => { setCvText(SAMPLE_CV); setInputTab("cv"); }}>
+                  {lang === "en" ? "Sample CV" : "عينة CV"}
+                </button>
+                <button type="button" className="rp-btn rp-btn--sm" onClick={() => { setJdText(SAMPLE_JD); setInputTab("jd"); }}>
+                  {lang === "en" ? "Sample JD" : "عينة JD"}
                 </button>
                 <button
                   type="button"
-                  className="s-iconbtn"
-                  onClick={() => {
-                    setJdText(SAMPLE_JD);
-                    setInputTab("jd");
-                  }}
+                  className="rp-btn rp-btn--sm"
+                  onClick={loadAdversarial}
+                  title={lang === "en" ? "Load CV without Kubernetes + JD requiring Kubernetes to test Critic loop" : "اختبار منع هلوسة المهارات"}
                 >
-                  {lang === "en" ? "Sample JD" : "JD تجريبي"}
+                  {lang === "en" ? "Hallucination Eval" : "اختبار الهلوسة"}
                 </button>
               </div>
             </div>
 
-            <div className="pane__body">
+            <div className="rp-pane__body">
               {inputTab === "cv" ? (
                 <>
                   <div
-                    className={`dropzone ${dragging ? "is-drag" : ""}`}
+                    className={`rp-drop ${dragging ? "is-drag" : ""}`}
                     onDragOver={(e) => {
                       e.preventDefault();
                       setDragging(true);
@@ -665,314 +687,415 @@ export default function CvReviewerApp() {
                     onDragLeave={() => setDragging(false)}
                     onDrop={handleDrop}
                   >
-                    <div className="dropzone__left">
-                      <IconUpload />
-                      <span>
-                        {parsingFile
-                          ? lang === "ar" ? "جاري قراءة الـPDF…" : "Extracting PDF text…"
-                          : fileName
-                            ? fileName
-                            : lang === "en"
-                              ? "Drop .PDF, .TXT, or .MD here — or paste below"
-                              : "اسحب ملف .PDF أو .TXT هنا — أو الصق النص تحت"}
-                      </span>
-                    </div>
-                    <label className="s-iconbtn" style={{ cursor: "pointer" }}>
-                      {lang === "en" ? "Browse File" : "اختار ملف"}
-                      <input type="file" accept=".pdf,.txt,.md" onChange={handleFile} />
+                    <span>
+                      {parsingFile
+                        ? lang === "ar" ? "جاري قراءة الملف…" : "Extracting document text…"
+                        : fileName
+                          ? fileName
+                          : lang === "en"
+                            ? "Drop .pdf, .docx, .txt, or .md — or paste below"
+                            : "اسحب .pdf أو .docx أو .txt — أو الصق النص تحت"}
+                    </span>
+                    <label className="rp-btn rp-btn--sm" style={{ cursor: "pointer" }}>
+                      {lang === "en" ? "Upload File" : "رفع ملف"}
+                      <input type="file" accept=".pdf,.docx,.txt,.md" onChange={handleFile} />
                     </label>
                   </div>
 
                   <textarea
                     id="cv-text"
-                    className="editor"
+                    className="rp-editor"
                     value={cvText}
                     onChange={(e) => setCvText(e.target.value)}
                     placeholder={
                       lang === "en"
-                        ? "Paste your resume text here, upload a PDF above, or click 'Sample CV'…"
-                        : "الصق نص الـCV هنا، أو ارفع ملف PDF، أو اضغط «CV تجريبي»…"
+                        ? "Paste resume text here, upload a PDF/DOCX above, or click Sample CV…"
+                        : "الصق نص الـCV هنا، أو ارفع PDF/DOCX، أو اضغط عينة CV…"
                     }
                   />
                 </>
               ) : (
                 <textarea
                   id="jd-text"
-                  className="editor"
+                  className="rp-editor"
                   value={jdText}
                   onChange={(e) => setJdText(e.target.value)}
                   placeholder={
                     lang === "en"
-                      ? "Paste the target Job Description here to match required skills & ATS keywords…"
-                      : "الصق الوصف الوظيفي هنا لمطابقة المهارات والكلمات المفتاحية…"
+                      ? "Paste optional target Job Description to inspect keyword match & gaps…"
+                      : "الصق الوصف الوظيفي الاختياري لمطابقة الكلمات المفتاحية…"
                   }
                 />
               )}
 
-              {error && <div className="s-err" role="alert">{error}</div>}
+              {error && <div className="rp-err" role="alert">{error}</div>}
             </div>
 
-            <div className="pane__foot">
-              <span className="pane__meta">
+            <div className="rp-pane__foot">
+              <span className="rp-note rp-num">
                 {livePreviewATS.wordCount} {lang === "en" ? "words" : "كلمة"} · {liveBulletsCount}{" "}
                 {lang === "en" ? "bullets" : "نقطة"} · {livePreviewATS.sectionsFound.length}/5{" "}
                 {lang === "en" ? "sections" : "أقسام"}
               </span>
               <button
                 type="button"
-                className="s-primary"
+                className="rp-btn rp-btn--primary"
                 disabled={busy || parsingFile}
                 onClick={startAnalysis}
               >
-                {busy && <span className="spin" aria-hidden="true" />}
+                {busy && <span className="rp-spin" aria-hidden="true" />}
                 <span>
                   {busy
-                    ? lang === "en" ? "Running Agent…" : "جاري التحليل…"
-                    : lang === "en" ? "Analyze CV →" : "تحليل الـCV ←"}
+                    ? lang === "en" ? "Running…" : "جاري التشغيل…"
+                    : lang === "en" ? "Analyze CV" : "تحليل الـCV"}
                 </span>
               </button>
             </div>
           </section>
 
-          {/* العمود الأيمن: التقييم الحي والنتائج */}
-          <section className="pane pane--right">
-            <div className="pane__bar">
-              <strong style={{ fontSize: "13px" }}>
+          {/* العمود الأيمن: النتائج، المعاينة، وتصدير الـPDF */}
+          <section className="rp-pane rp-pane--right">
+            <div className="rp-pane__bar">
+              <strong style={{ fontSize: 12.5 }}>
                 {hasResults
-                  ? lang === "en" ? "Optimization Results" : "نتائج التحسين"
+                  ? lang === "en" ? "Results & Diffs" : "النتائج والمقارنة"
                   : isWaitingHitl
-                    ? lang === "en" ? "Human-in-the-Loop Pause" : "توقف لأسئلة التوضيح"
+                    ? lang === "en" ? "Clarification Required" : "أسئلة توضيح"
                     : agent
-                      ? lang === "en" ? "Agent Running" : "الوكيل يعمل"
-                      : lang === "en" ? "Live ATS Preview" : "معاينة ATS الفورية"}
+                      ? lang === "en" ? "Pipeline Active" : "الوكيل يعمل"
+                      : lang === "en" ? "Deterministic ATS Check" : "تقييم ATS المباشر"}
               </strong>
               {hasResults && lastCritic && (
-                <span className={`redpen__badge ${lastCritic.passed ? "is-ok" : "is-warn"}`} style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                  <IconShield />
-                  <span>
-                    {lastCritic.passed
-                      ? lang === "en" ? "Critic Verified" : "تم التدقيق"
-                      : lang === "en" ? `Rev ${agent?.revisionCount}/3` : `مراجعة ${agent?.revisionCount}/3`}
-                  </span>
+                <span className={`rp-badge ${lastCritic.passed ? "is-ok" : "is-warn"} rp-num`}>
+                  {lastCritic.passed
+                    ? lang === "en" ? `Critic Passed (${agent?.revisionCount}/3)` : `تم التدقيق (${agent?.revisionCount}/3)`
+                    : lang === "en" ? `Max Revisions (${agent?.revisionCount}/3)` : `أقصى مراجعات (${agent?.revisionCount}/3)`}
                 </span>
               )}
             </div>
 
-            <div className="pane__body">
-              {/* شريط مراحل الـAgent دائماً مرئي */}
-              <div className="steps-strip">
+            <div className="rp-pane__body">
+              <div className="rp-trace">
                 {NODE_META.map((n) => {
                   const st = nodeStatuses[n.id];
+                  const ms = nodeTimings[n.id];
                   return (
-                    <div key={n.id} className={`step-chip is-${st}`}>
+                    <div key={n.id} className={`rp-step is-${st}`}>
                       <strong>{n.label[lang]}</strong>
-                      <span>{STATUS_LABEL[st][lang]}</span>
+                      <span className="rp-num">
+                        {ms ? fmtMs(ms) : STATUS_LABEL[st][lang]}
+                      </span>
                     </div>
                   );
                 })}
               </div>
 
-              {/* عداد ATS (مباشر قبل التشغيل أو قبل/بعد بعد النتائج) */}
               {(!agent || hasResults) && (
-                <div className="gauge-card">
-                  <ScoreGauge
-                    score={activeScore}
-                    label={hasResults ? "AFTER" : "LIVE ATS"}
-                  />
-                  <div className="bars">
-                    {hasResults && agent?.atsBefore && agent?.atsAfter && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
-                          {lang === "en" ? `Before: ${agent.atsBefore.score}/100` : `قبل: ${agent.atsBefore.score}/100`}
-                        </span>
-                        <span className="delta-pill">
+                <div className="rp-scorebox">
+                  <div className="rp-scorebox__top">
+                    <div className="rp-num">
+                      <span className="rp-score-big">
+                        {hasResults && agent?.atsBefore && agent?.atsAfter
+                          ? `${agent.atsBefore.score} → ${agent.atsAfter.score}`
+                          : `${activeATS.score}`}
+                      </span>
+                      <span className="rp-note"> / 100 ATS</span>
+                      {hasResults && agent?.atsBefore && agent?.atsAfter && (
+                        <span className="rp-delta">
                           {agent.atsAfter.score >= agent.atsBefore.score
-                            ? `+${agent.atsAfter.score - agent.atsBefore.score} pts`
-                            : `${agent.atsAfter.score - agent.atsBefore.score} pts`}
+                            ? `+${agent.atsAfter.score - agent.atsBefore.score}`
+                            : `${agent.atsAfter.score - agent.atsBefore.score}`}
                         </span>
-                      </div>
-                    )}
-                    <div className="bar-row">
-                      <div className="bar-row__top">
-                        <span>{lang === "en" ? "Strong Action Verbs" : "أفعال القوة"}</span>
-                        <b>{(hasResults ? agent?.atsAfter?.actionVerbPct : livePreviewATS.actionVerbPct) ?? 0}%</b>
-                      </div>
-                      <div className="bar-track">
-                        <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.actionVerbPct : livePreviewATS.actionVerbPct) ?? 0}%` }} />
-                      </div>
+                      )}
                     </div>
-                    <div className="bar-row">
-                      <div className="bar-row__top">
-                        <span>{lang === "en" ? "Quantified Impact" : "الإنجازات بالأرقام"}</span>
-                        <b>{(hasResults ? agent?.atsAfter?.quantifiedPct : livePreviewATS.quantifiedPct) ?? 0}%</b>
-                      </div>
-                      <div className="bar-track">
-                        <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.quantifiedPct : livePreviewATS.quantifiedPct) ?? 0}%` }} />
-                      </div>
-                    </div>
-                    {(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) !== null && (
-                      <div className="bar-row">
-                        <div className="bar-row__top">
-                          <span>{lang === "en" ? "JD Keyword Match" : "تطابق الوظيفة"}</span>
-                          <b>{(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) ?? 0}%</b>
-                        </div>
-                        <div className="bar-track">
-                          <div className="bar-fill" style={{ width: `${(hasResults ? agent?.atsAfter?.keywordMatchPct : livePreviewATS.keywordMatchPct) ?? 0}%` }} />
-                        </div>
-                      </div>
-                    )}
+                    <span className="rp-note rp-num">
+                      {activeATS.estimatedPages}p · {activeATS.bulletCount} bullets
+                    </span>
                   </div>
-                </div>
-              )}
 
-              {/* حالة قبل التشغيل: ملاحظات فورية */}
-              {!agent && (
-                <div className="tips-list">
-                  {cvText.trim().length < 20 ? (
-                    <div className="tip-item">
-                      {lang === "en"
-                        ? "Paste your CV on the left (or click 'Sample CV') to see live ATS diagnostics, then run the 6-node agent."
-                        : "الصق الـCV على اليمين (أو اضغط «CV تجريبي») لمشاهدة تحليل ATS المباشر، وبعدها شغّل الوكيل."}
+                  <div className="rp-metrics">
+                    <div className="rp-metric">
+                      <div className="rp-metric__top">
+                        <span>{lang === "en" ? "Action Verbs" : "أفعال القوة"}</span>
+                        <b className="rp-num">{activeATS.actionVerbPct}%</b>
+                      </div>
+                      <div className="rp-track">
+                        <div className="rp-fill" style={{ width: `${activeATS.actionVerbPct}%` }} />
+                      </div>
                     </div>
-                  ) : livePreviewATS.issues.length > 0 ? (
-                    livePreviewATS.issues.slice(0, 4).map((iss) => (
-                      <div key={iss} className="tip-item">• {iss}</div>
-                    ))
-                  ) : (
-                    <div className="tip-item" style={{ color: "#7cffb2" }}>
-                      {lang === "en"
-                        ? "Structure looks solid! Run the agent to sharpen bullets with XYZ framing."
-                        : "هيكلة السيرة ممتازة! شغّل الوكيل لتحسين الصياغة بأسلوب XYZ."}
+                    <div className="rp-metric">
+                      <div className="rp-metric__top">
+                        <span>{lang === "en" ? "Quantified" : "بالأرقام"}</span>
+                        <b className="rp-num">{activeATS.quantifiedPct}%</b>
+                      </div>
+                      <div className="rp-track">
+                        <div className="rp-fill" style={{ width: `${activeATS.quantifiedPct}%` }} />
+                      </div>
+                    </div>
+                    <div className="rp-metric">
+                      <div className="rp-metric__top">
+                        <span>{lang === "en" ? "JD Match" : "تطابق الوظيفة"}</span>
+                        <b className="rp-num">
+                          {activeATS.keywordMatchPct !== null ? `${activeATS.keywordMatchPct}%` : "—"}
+                        </b>
+                      </div>
+                      <div className="rp-track">
+                        <div className="rp-fill" style={{ width: `${activeATS.keywordMatchPct ?? 0}%` }} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {(activeATS.matchedKeywords.length > 0 || activeATS.missingKeywords.length > 0) && (
+                    <div className="rp-kws">
+                      <div className="rp-kw-list">
+                        {activeATS.matchedKeywords.map((kw) => (
+                          <span key={kw} className="rp-kw is-hit">✓ {kw}</span>
+                        ))}
+                        {activeATS.missingKeywords.map((kw) => (
+                          <span key={kw} className="rp-kw is-miss">✕ {kw}</span>
+                        ))}
+                      </div>
+                      {activeATS.missingKeywords.length > 0 && (
+                        <span className="rp-note">
+                          {lang === "en"
+                            ? "Missing skills are never invented unless you confirm them in HITL answers."
+                            : "المهارات الناقصة لا تُضاف تلقائياً أبداً إلا لو أكدتها بنفسك في الأسئلة."}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
               )}
 
-              {/* حالة HITL: أسئلة التوضيح */}
+              {!agent && (
+                <div className="rp-diffs">
+                  {cvText.trim().length < 20 ? (
+                    <div className="rp-note">
+                      {lang === "en"
+                        ? "Paste a CV or load a sample / Hallucination Eval on the left to inspect deterministic ATS checks before running the agent."
+                        : "الصق سيرتك أو اختار عينة أو «اختبار الهلوسة» لمعاينة تقييم ATS قبل تشغيل الوكيل."}
+                    </div>
+                  ) : (
+                    livePreviewATS.issues.slice(0, 4).map((iss) => (
+                      <div key={iss} className="rp-note">• {iss}</div>
+                    ))
+                  )}
+                </div>
+              )}
+
               {agent && isWaitingHitl && (
-                <div className="hitl-box">
+                <div className="rp-hitl">
                   <h3>
                     {lang === "en"
-                      ? "Quick Clarifying Questions (Zero-Hallucination)"
-                      : "أسئلة توضيح سريعة (لمنع الهلوسة)"}
+                      ? "Clarifying Questions (Zero-Hallucination)"
+                      : "أسئلة توضيحية (لمنع اختراع الأرقام)"}
                   </h3>
-                  <p style={{ fontSize: 12.5, color: "#cbd5e1", lineHeight: 1.5 }}>
+                  <p className="rp-note">
                     {lang === "en"
-                      ? "Share real tools or numbers below so the Optimizer only uses verified facts:"
-                      : "ضيف الأرقام أو الأدوات الحقيقية هنا عشان الوكيل يلتزم بالحقائق المؤكدة فقط:"}
+                      ? "Provide real metrics/tools below, or skip to improve phrasing strictly from existing CV text."
+                      : "أضف الأرقام أو الأدوات الحقيقية هنا، أو تخطّ لتحسين الصياغة من النص الموجود فقط."}
                   </p>
                   {agent.clarifyingQuestions.map((q) => (
-                    <div key={q.id} className="hitl-q">
+                    <div key={q.id} className="rp-hitl-q">
                       <small>{q.bulletText}</small>
                       <p>{q.question}</p>
                       <input
-                        className="s-input"
+                        className="rp-input"
                         value={answers[q.id] ?? ""}
                         onChange={(e) => setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))}
-                        placeholder={lang === "en" ? "e.g. YOLOv8, reduced latency by 35%…" : "مثال: استخدمت YOLOv8، قلّلت الزمن 35%…"}
+                        placeholder={lang === "en" ? "e.g. YOLOv8, reduced latency by 35%…" : "مثال: YOLOv8، تقليل الزمن 35%…"}
                       />
                     </div>
                   ))}
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                    <button type="button" className="s-iconbtn" disabled={busy} onClick={() => void resumeWithAnswers(true)}>
-                      {lang === "en" ? "Skip & Rewrite" : "تخطي وإعادة الصياغة"}
+                  <div className="rp-inputrow" style={{ justifyContent: "flex-end" }}>
+                    <button type="button" className="rp-btn rp-btn--sm" disabled={busy} onClick={() => void resumeWithAnswers(true)}>
+                      {lang === "en" ? "Skip" : "تخطي"}
                     </button>
-                    <button type="button" className="s-primary" disabled={busy} onClick={() => void resumeWithAnswers(false)}>
-                      {busy && <span className="spin" aria-hidden="true" />}
-                      <span>{lang === "en" ? "Resume & Optimize →" : "تطبيق وتحسين الـCV ←"}</span>
+                    <button type="button" className="rp-btn rp-btn--primary" disabled={busy} onClick={() => void resumeWithAnswers(false)}>
+                      {busy && <span className="rp-spin" aria-hidden="true" />}
+                      <span>{lang === "en" ? "Continue & Optimize" : "تطبيق وتحسين"}</span>
                     </button>
                   </div>
                 </div>
               )}
 
-              {/* تبويبات النتائج الثلاثة */}
               {hasResults && agent && (
                 <>
-                  <div className="seg-tabs" role="tablist">
+                  <div className="rp-tabs" role="tablist">
                     <button
                       type="button"
-                      className={`seg-tab ${outputTab === "diffs" ? "is-on" : ""}`}
+                      className={`rp-tab ${outputTab === "diffs" ? "is-on" : ""}`}
                       onClick={() => setOutputTab("diffs")}
                     >
                       {lang === "en" ? `Diffs (${agent.diffs.length})` : `التعديلات (${agent.diffs.length})`}
                     </button>
                     <button
                       type="button"
-                      className={`seg-tab ${outputTab === "final" ? "is-on" : ""}`}
+                      className={`rp-tab ${outputTab === "final" ? "is-on" : ""}`}
                       onClick={() => setOutputTab("final")}
                     >
-                      {lang === "en" ? "Final CV" : "النسخة النهائية"}
+                      {lang === "en" ? "Formatted CV" : "النسخة النهائية"}
                     </button>
                     <button
                       type="button"
-                      className={`seg-tab ${outputTab === "audit" ? "is-on" : ""}`}
+                      className={`rp-tab ${outputTab === "audit" ? "is-on" : ""}`}
                       onClick={() => setOutputTab("audit")}
                     >
-                      {lang === "en" ? "Audit Log" : "سجل التدقيق"}
+                      {lang === "en" ? `Audit (${agent.criticHistory.length})` : `التدقيق (${agent.criticHistory.length})`}
                     </button>
                   </div>
 
                   {outputTab === "diffs" && (
-                    <div className="diff-list">
-                      {agent.diffs.map((d) => (
-                        <article key={d.bulletId} className={`diff-card ${d.accepted ? "" : "is-off"}`}>
-                          <div className="diff-card__top">
-                            <span className="pill">{d.section}</span>
-                            <button
-                              type="button"
-                              className={d.accepted ? "s-primary" : "s-iconbtn"}
-                              style={{ padding: "5px 11px", fontSize: 11.5 }}
-                              onClick={() => toggleDiff(d.bulletId)}
-                            >
-                              {d.accepted
-                                ? lang === "en" ? "✓ Accepted" : "✓ مقبول"
-                                : lang === "en" ? "Keep Original" : "إبقاء الأصل"}
-                            </button>
-                          </div>
-                          <div className="diff-before">{d.before}</div>
-                          <div className="diff-after">{d.after}</div>
-                          <p className="diff-why">{d.reason}</p>
-                        </article>
-                      ))}
+                    <div className="rp-diffs">
+                      {agent.diffs.map((d) => {
+                        const isRegen = regenId === d.bulletId;
+                        return (
+                          <article key={d.bulletId} className={`rp-diff ${d.accepted ? "" : "is-off"}`}>
+                            <div className="rp-diff__head">
+                              <span className="rp-note">{d.section} · {d.bulletId}</span>
+                              <div className="rp-diff__tools">
+                                {(["shorter", "technical", "impact"] as BulletTone[]).map((tone) => (
+                                  <button
+                                    key={tone}
+                                    type="button"
+                                    className="rp-btn rp-btn--sm"
+                                    disabled={isRegen || busy}
+                                    onClick={() => void handleRegen(d.bulletId, tone)}
+                                  >
+                                    {isRegen
+                                      ? "…"
+                                      : tone === "shorter"
+                                        ? lang === "en" ? "Shorter" : "أقصر"
+                                        : tone === "technical"
+                                          ? lang === "en" ? "Technical" : "تقني"
+                                          : lang === "en" ? "Impact" : "تأثير"}
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  className={`rp-btn rp-btn--sm ${d.accepted ? "rp-btn--primary" : ""}`}
+                                  onClick={() => toggleDiff(d.bulletId)}
+                                >
+                                  {d.accepted
+                                    ? lang === "en" ? "Accepted" : "مقبول"
+                                    : lang === "en" ? "Undo" : "تراجع"}
+                                </button>
+                              </div>
+                            </div>
+                            <div className="rp-before">{d.before}</div>
+                            <div className="rp-after">{d.after}</div>
+                            <span className="rp-note">{d.reason}</span>
+                          </article>
+                        );
+                      })}
                     </div>
                   )}
 
                   {outputTab === "final" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                      <div className="paper-toolbar">
-                        <span className="pane__meta">
-                          {lang === "en" ? "ATS-friendly plain layout" : "تنسيق نظيف متوافق مع ATS"}
-                        </span>
-                        <div className="s-inputrow">
-                          <button type="button" className="s-primary" style={{ padding: "7px 12px", fontSize: 12 }} onClick={copyFinal}>
-                            {copied ? (lang === "en" ? "Copied ✓" : "تم النسخ ✓") : (lang === "en" ? "Copy" : "نسخ")}
+                      <div className="rp-paper-bar">
+                        <div className="rp-tabs">
+                          <button
+                            type="button"
+                            className={`rp-tab ${cvFormat === "ats" ? "is-on" : ""}`}
+                            onClick={() => setCvFormat("ats")}
+                          >
+                            {lang === "en" ? "ATS Resume (PDF)" : "قالب ATS جاهز"}
                           </button>
-                          <button type="button" className="s-iconbtn" onClick={downloadTxt}>
-                            {lang === "en" ? "Download .txt" : "تنزيل .txt"}
+                          <button
+                            type="button"
+                            className={`rp-tab ${cvFormat === "plain" ? "is-on" : ""}`}
+                            onClick={() => setCvFormat("plain")}
+                          >
+                            {lang === "en" ? "Plain Text" : "نص خام"}
                           </button>
-                          <button type="button" className="s-iconbtn" onClick={() => window.print()}>
-                            {lang === "en" ? "Save PDF" : "حفظ PDF"}
+                        </div>
+
+                        <div className="rp-inputrow">
+                          <button type="button" className="rp-btn rp-btn--sm" onClick={copyFinal}>
+                            {copied ? (lang === "en" ? "Copied" : "تم النسخ") : (lang === "en" ? "Copy Text" : "نسخ")}
+                          </button>
+                          <button type="button" className="rp-btn rp-btn--sm" onClick={downloadTxt}>
+                            .txt
+                          </button>
+                          <button type="button" className="rp-btn rp-btn--primary rp-btn--sm" onClick={() => window.print()}>
+                            {lang === "en" ? "Print / Save PDF" : "حفظ PDF"}
                           </button>
                         </div>
                       </div>
-                      <pre className="paper-sheet" dir="ltr">{finalCvText}</pre>
+
+                      {cvFormat === "ats" && agent.parsedCv ? (
+                        <article className="ats-sheet" dir="ltr">
+                          <div className="ats-sheet__name">{agent.parsedCv.name || "Candidate"}</div>
+                          {agent.parsedCv.title && <div className="ats-sheet__title">{agent.parsedCv.title}</div>}
+
+                          {(agent.optimizedSummary || agent.parsedCv.summary) && (
+                            <div className="ats-sheet__sec">
+                              <h4>Summary</h4>
+                              <p>{agent.optimizedSummary || agent.parsedCv.summary}</p>
+                            </div>
+                          )}
+
+                          {resumeSections.map(([sec, items]) => (
+                            <div key={sec} className="ats-sheet__sec">
+                              <h4>{sec}</h4>
+                              <ul>
+                                {items.map((txt, idx) => (
+                                  <li key={idx}>{txt}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+
+                          {agent.parsedCv.skills.length > 0 && (
+                            <div className="ats-sheet__sec">
+                              <h4>Skills</h4>
+                              <p>{agent.parsedCv.skills.join(" · ")}</p>
+                            </div>
+                          )}
+
+                          {agent.parsedCv.education.length > 0 && (
+                            <div className="ats-sheet__sec">
+                              <h4>Education</h4>
+                              {agent.parsedCv.education.map((ed, i) => (
+                                <p key={i}>{ed}</p>
+                              ))}
+                            </div>
+                          )}
+                        </article>
+                      ) : (
+                        <pre className="ats-plain" dir="ltr">{finalCvText}</pre>
+                      )}
                     </div>
                   )}
 
                   {outputTab === "audit" && (
-                    <div className="tips-list">
-                      {lastCritic?.notes && (
-                        <div className="tip-item" style={{ borderColor: "rgba(124,255,178,0.35)", color: "#dcfce7" }}>
-                          <strong>{lang === "en" ? "Critic Verdict: " : "تقرير المدقق: "}</strong>
-                          {lastCritic.notes}
+                    <div className="rp-diffs">
+                      {agent.criticHistory.map((c, idx) => (
+                        <div key={idx} className="rp-diff">
+                          <div className="rp-diff__head">
+                            <span className="rp-note rp-num">Critic Pass #{idx + 1}</span>
+                            <span className={`rp-badge ${c.passed ? "is-ok" : "is-warn"}`}>
+                              {c.passed ? "Passed" : "Rejected"}
+                            </span>
+                          </div>
+                          <p style={{ fontSize: 12.5 }}>{c.notes}</p>
+                          {c.hallucinations.length > 0 && (
+                            <div className="rp-err">
+                              {c.hallucinations.map((h) => (
+                                <div key={h}>• {h}</div>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      {agent.atsBefore?.issues.map((iss) => (
-                        <div key={iss} className="tip-item">ATS: {iss}</div>
                       ))}
-                      {agent.verifiedFacts.map((f, i) => (
-                        <div key={i} className="tip-item">✓ {f}</div>
-                      ))}
+
+                      <div className="rp-diff">
+                        <span className="rp-note">verified_facts ({agent.verifiedFacts.length})</span>
+                        {agent.verifiedFacts.map((f, i) => (
+                          <div key={i} className="rp-note">✓ {f}</div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </>

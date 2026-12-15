@@ -22,6 +22,8 @@ export interface Film {
   engineers: T;
   fact: T; // الحقيقة
   colors: [string, string];
+  stack: string[];
+  link?: { label: T; href: string };
 }
 
 export const tagline: T = {
@@ -55,15 +57,19 @@ export const films: Film[] = [
     line: { en: "It says I'm a toaster, 97%? Rude.", ar: "أنا توستر بنسبة 97%؟ عيب كده" },
     expression: "shocked",
     simple: {
-      en: "Teaching a computer to look at a picture and tell what's in it.",
-      ar: "بنعلّم الكمبيوتر يشوف الصورة ويعرف اللي فيها",
+      en: "Built real-time video AI to track student focus, plus a low-latency voice avatar you can talk to.",
+      ar: "بنعلّم الكمبيوتر يشوف الفيديو ويعرف تركيز الطلاب لحظياً، وكمان يتكلم صوت بصوت من غير تأخير",
     },
     engineers: {
-      en: "Computer vision and chatbot projects at a startup, part-time.",
-      ar: "مشاريع computer vision وchatbots في startup، part-time",
+      en: "Bitline AI: YOLOv8 Student Attentiveness on live video, Interactive Avatar (React + OpenAI Real-time API + FastAPI), parallel inference (-35% latency, >90% accuracy).",
+      ar: "في Bitline AI: نظام YOLOv8 لمتابعة انتباه الطلاب على فيديو لايف، وVoice Avatar بـ React + OpenAI Real-time API + FastAPI، وتقليل الـlatency بنسبة 35% بدقة >90%",
     },
-    fact: { en: "About 1.5 years part-time at a startup.", ar: "حوالي سنة ونص part-time في startup" },
+    fact: {
+      en: "Part-time AI Developer at Bitline AI (Nov 2024 – Feb 2026).",
+      ar: "Part-time AI Developer في Bitline AI (نوفمبر 2024 – فبراير 2026)",
+    },
     colors: ["#35e1ff", "#8a7dff"],
+    stack: ["YOLOv8", "OpenAI Real-time API", "FastAPI", "React", "Computer Vision"],
   },
   {
     id: "sahm",
@@ -77,14 +83,16 @@ export const films: Film[] = [
       ar: "فريق موظفين رقميين بيخطط للإعلانات، ومفيش تغيير على Meta من غير موافقتك",
     },
     engineers: {
-      en: "Next.js, FastAPI, LangGraph. A Brain routes to five agents with per-agent tool allowlists and BM25 memory.",
-      ar: "Next.js وFastAPI وLangGraph. الـBrain بيوزّع على خمسة agents، لكل واحد tools محدودة، وذاكرة BM25",
+      en: "AI Marketing OS (Next.js, FastAPI, LangGraph, OpenAI & Meta Ads API). Brain routes to 5 agents with tool allowlists, natural-language campaign analytics, and image workflows.",
+      ar: "AI Marketing OS بـ Next.js وFastAPI وLangGraph وOpenAI وMeta Ads API: الـBrain بيوزّع على 5 agents بصلاحيات محددة وتحليل حملات باللغة الطبيعية وتوليد صور",
     },
     fact: {
-      en: "Graduation project, team of five. The budget is a demo scenario.",
-      ar: "مشروع تخرج مع فريق من خمسة، والميزانية سيناريو demo",
+      en: "NTI Graduation Project, team of five. The budget above is a demo scenario.",
+      ar: "مشروع تخرج NTI مع فريق من خمسة، والميزانية سيناريو demo",
     },
     colors: ["#ffb000", "#ff4d4d"],
+    stack: ["Next.js", "FastAPI", "LangGraph", "OpenAI API", "Meta Ads API"],
+    link: { label: { en: "Open Sahm ↗", ar: "افتح سهم ↗" }, href: "https://sahm-ai.vercel.app" },
   },
   {
     id: "cvtool",
@@ -98,11 +106,12 @@ export const films: Film[] = [
       ar: "أداة مجانية بتقرا الـCV وتقولك تحسّنه إزاي",
     },
     engineers: {
-      en: "Streamlit, with the user's own Groq or Gemini API key.",
-      ar: "Streamlit، والمستخدم بيحط الـAPI key بتاعه من Groq أو Gemini",
+      en: "Streamlit app where users bring their own Groq or Gemini API key for instant structured CV feedback.",
+      ar: "تطبيق Streamlit بيسمح للمستخدم يحط الـAPI key بتاعه من Groq أو Gemini وياخد تقييم منظم فوري للـCV",
     },
     fact: { en: "Built as a charity project.", ar: "معمولة كمشروع خيري" },
     colors: ["#7cffb2", "#ff6b6b"],
+    stack: ["Streamlit", "Python", "Groq API", "Gemini API"],
   },
   {
     id: "business",
@@ -112,15 +121,20 @@ export const films: Film[] = [
     line: { en: "Call now! The first ten recruiters get a free Youssef!", ar: "اتصل الآن! أول عشر recruiters ليهم يوسف هدية" },
     expression: "excited",
     simple: {
-      en: "Many people see an ad, some care, a few send a WhatsApp message.",
-      ar: "ناس كتير تشوف الإعلان، شوية يهتموا، وأقل يبعتوا رسالة",
+      en: "Many people see an ad, some care, a few send a WhatsApp message — and he knows how to measure every step.",
+      ar: "ناس كتير تشوف الإعلان، شوية يهتموا، وأقل يبعتوا رسالة — وبيعرف يقيس ويحسّن كل خطوة",
     },
     engineers: {
-      en: "Media buying: Facebook Ads to WhatsApp and Messenger funnel.",
-      ar: "Media buying: فانل من Facebook Ads لـWhatsApp وMessenger",
+      en: "Digital marketing & media buying background: Facebook Ads to WhatsApp/Messenger funnels, translating business metrics into AI product features.",
+      ar: "خلفية media buying و تسويق رقمي: فانلز من Facebook Ads لـWhatsApp وMessenger، وتحويل احتياجات البيزنس لميزات AI عملية",
     },
-    fact: { en: "Media buying for a real client.", ar: "media buying لعميل حقيقي" },
+    fact: {
+      en: "Media buying for a real client · Also built xmegacorner.com from scratch.",
+      ar: "media buying لعميل حقيقي · وكمان طوّرت موقع xmegacorner.com من الصفر",
+    },
     colors: ["#ff4fd8", "#ffe347"],
+    stack: ["Meta Ads", "WhatsApp Funnel", "Campaign Analytics", "Growth"],
+    link: { label: { en: "xmegacorner.com ↗", ar: "xmegacorner.com ↗" }, href: "https://xmegacorner.com" },
   },
   {
     id: "journey",
@@ -129,13 +143,14 @@ export const films: Film[] = [
     title: { en: "Level Map", ar: "خريطة المراحل" },
     line: { en: "Next level is locked. You're holding the key.", ar: "المرحلة الجاية مقفولة.. مفتاحها عندك" },
     expression: "smug",
-    simple: { en: "University, then real projects, then more training.", ar: "جامعة، وبعدين مشاريع، وبعدين تدريب" },
+    simple: { en: "Computer Science degree, startup experience, then an intensive 420-hour AI program.", ar: "جامعة حاسبات، وبعدين شغل startup حقيقي، وبعدين برنامج تدريبي مكثف 420 ساعة" },
     engineers: {
-      en: "CS at Ain Shams, startup work, DEY HireReady (Computer Vision & LLM Engineering).",
-      ar: "حاسبات عين شمس، وشغل startup، وDEY HireReady (CV & LLM Engineering)",
+      en: "B.Sc. CS at Ain Shams (GPA 3.421), Bitline AI startup (~1.5 yrs), and NTI 420h Computer Vision & LLM Engineering (DEY HireReady).",
+      ar: "بكالوريوس حاسبات عين شمس (GPA 3.421)، وشغل في Bitline AI، وتدريب NTI المكثف 420 ساعة في Computer Vision & LLM Engineering",
     },
-    fact: { en: "Computer Science, Ain Shams. GPA 3.42.", ar: "حاسبات عين شمس، GPA 3.42" },
+    fact: { en: "Ain Shams CS (GPA 3.421) · Bitline AI · NTI 420h.", ar: "حاسبات عين شمس (GPA 3.421) · Bitline AI · NTI 420 ساعة" },
     colors: ["#a6ff4d", "#4dc3ff"],
+    stack: ["Python", "SQL", "Scikit-learn", "LLMs & RAG", "AI Agents"],
   },
 ];
 
@@ -149,8 +164,10 @@ export const agents = [
 
 export const sahm = {
   url: "https://sahm-ai.vercel.app",
-  // ← اكتب دورك إنت في سهم بجملة واحدة، ولو فاضي مش هيظهر
-  myRole: { en: "", ar: "" } as T,
+  myRole: {
+    en: "My role: built frontend & backend components, Meta Ads API natural-language analytics, OpenAI image analysis/generation workflows, and strategy agent calendar integration.",
+    ar: "دوري في سهم: بناء أجزاء الـFrontend والـBackend، وربط Meta Ads API بتحليل باللغة الطبيعية، وتجهيز workflows تحليل وتوليد الصور بـOpenAI وربط الـStrategy Agent.",
+  } as T,
 };
 
 export const hire = {
@@ -163,17 +180,20 @@ export const faq: { q: T; a: T }[] = [
   {
     q: { en: "What does Youssef do?", ar: "يوسف بيشتغل إيه؟" },
     a: {
-      en: "He works toward AI / LLM engineering: computer vision, chatbots and agents, plus media buying.",
-      ar: "شغال على AI/LLM engineering: computer vision وchatbots وagents، وكمان media buying",
+      en: "AI / LLM Engineer: YOLOv8 computer vision, OpenAI Real-time voice avatars, LangGraph agent systems, and FastAPI backends.",
+      ar: "AI / LLM Engineer: أنظمة computer vision بـYOLOv8، وvoice avatars بـOpenAI Real-time API، وAI agents بـLangGraph مع FastAPI.",
     },
   },
   {
     q: { en: "How much experience?", ar: "خبرته قد إيه؟" },
-    a: { en: "About 1.5 years part-time at a startup.", ar: "حوالي سنة ونص part-time في startup" },
+    a: {
+      en: "~1.5 years part-time at Bitline AI (Nov 2024 – Feb 2026), cutting inference latency by 35% with >90% accuracy, plus NTI 420h training.",
+      ar: "حوالي سنة ونص part-time في Bitline AI (نوفمبر 2024 – فبراير 2026)، قلّل فيها الـlatency 35% بدقة فوق 90%، مع تدريب NTI 420 ساعة.",
+    },
   },
   {
     q: { en: "What's his salary?", ar: "مرتبه كام؟" },
-    a: { en: "Not in my script. Ask Youssef.", ar: "مش في السكريبت. اسأل يوسف" },
+    a: { en: "Not in my script. Ask Youssef directly.", ar: "مش في السكريبت. اسأل يوسف مباشرة" },
   },
 ];
 
@@ -185,15 +205,140 @@ export const jokes = {
   reject: { en: "Fine… what about 99k?", ar: "حاضر.. طب 99 ألف؟" },
 };
 
+export const ui = {
+  modeSimple: { en: "Simple", ar: "ببساطة" },
+  modeEngineers: { en: "Engineers", ar: "للمهندسين" },
+  skipToCv: { en: "Skip to CV ↓", ar: "ملخص الـCV ↓" },
+  whatMeans: { en: "What does that mean?", ar: "يعني إيه؟" },
+  underHood: { en: "Under the hood", ar: "تحت الكبوت" },
+  hireBtn: { en: "Hire Youssef", ar: "وظّف يوسف" },
+  skipIntro: { en: "Click anywhere to skip", ar: "اضغط في أي مكان للتخطي" },
+  copyEmail: { en: "Copy Email", ar: "نسخ الإيميل" },
+  copiedEmail: { en: "Email Copied ✓", ar: "تم النسخ ✓" },
+  printCv: { en: "Print / Save CV", ar: "طباعة / حفظ CV" },
+  soundOn: { en: "Sound On", ar: "الصوت شغّال" },
+  soundOff: { en: "Sound Off", ar: "الصوت مكتوم" },
+  askFahim: { en: "Ask Fahim ⌘K", ar: "اسأل فهيم" },
+  directorCut: {
+    en: "🎬 DIRECTOR'S CUT UNLOCKED! Fine, I admit it — Youssef wrote all my best lines.",
+    ar: "🎬 فتحت نسخة المخرج! خلاص هعترف — يوسف هو اللي كاتب كل إيفيهاتي الحلوة.",
+  },
+  sceneLabels: {
+    intro: { en: "Intro", ar: "البداية" },
+    board: { en: "Questions", ar: "الأسئلة" },
+    vision: { en: "Vision & Voice", ar: "الرؤية والصوت" },
+    sahm: { en: "Sahm Agents", ar: "مشروع سهم" },
+    cvtool: { en: "CV Tool", ar: "أداة الـCV" },
+    business: { en: "Business", ar: "البيزنس" },
+    journey: { en: "Journey", ar: "الرحلة" },
+    hire: { en: "Finale", ar: "النهاية" },
+    cv: { en: "Quick CV", ar: "الـCV السريع" },
+  } as Record<FilmId | "cv", T>,
+};
+
 export const meta = {
-  name: "Youssef",
+  name: "Youssef Muhammed Madboly",
+  shortName: "Youssef",
   role: "AI / LLM Engineer",
-  school: "Computer Science · Ain Shams University",
+  location: { en: "Cairo, Egypt", ar: "القاهرة، مصر" },
+  school: "Ain Shams University · B.Sc. Computer Science (Minor: Information Science)",
+  gpa: "GPA 3.421 (2020–2024)",
+  email: "yousef.mohammed.mdboly@gmail.com",
   // اللينك الفاضي مش بيظهر
   links: {
+    linkedin: "https://www.linkedin.com/in/youssef-madboly",
     github: "https://github.com/Yossef-80",
-    linkedin: "",
-    cv: "", // مثال: "/cv.pdf" بعد ما تحط الملف في public/
-    email: "", // مثال: "mailto:you@example.com"
+    cv: "",
+    email: "mailto:yousef.mohammed.mdboly@gmail.com",
   },
+};
+
+export const cv = {
+  kicker: { en: "END CREDITS · QUICK CV", ar: "تتر النهاية · ملخص السيرة الذاتية" },
+  summary: {
+    en: "Computer Science graduate (Ain Shams University) and AI/LLM Engineer with ~1.5 years of part-time experience building computer vision and conversational AI solutions at a startup, combining Python, YOLOv8, LLMs, and FastAPI with a practical digital marketing background.",
+    ar: "خريج علوم حاسب (جامعة عين شمس) ومهندس AI / LLM بخبرة ~1.5 سنة part-time في بناء أنظمة الرؤية الحاسوبية والـChatbots في شركة ناشئة، مع إتقان Python وYOLOv8 والـLLMs وFastAPI وخلفية في التسويق الرقمي.",
+  },
+  experienceTitle: { en: "Experience", ar: "الخبرة العملية" },
+  experience: {
+    role: "Part-time AI Developer",
+    company: "Bitline AI",
+    period: "Nov 2024 – Feb 2026",
+    bullets: {
+      en: [
+        "Built a real-time Student Attentiveness AI System using YOLOv8 on live video feeds for engagement analytics.",
+        "Developed an Interactive Avatar Web App (React + OpenAI Real-time API + FastAPI) for low-latency voice-to-voice AI.",
+        "Optimized parallel inference pipelines, cutting response latency by 35% while maintaining >90% accuracy.",
+        "Managed end-to-end ML workflows: preprocessing, feature engineering, deployment, and monitoring.",
+      ],
+      ar: [
+        "بناء نظام ذكاء اصطناعي لحظي لمتابعة انتباه الطلاب باستخدام YOLOv8 على البث المباشر لتحليل التفاعل.",
+        "تطوير تطبيق Interactive Avatar تفاعلي صوت-بصوت بـ React وOpenAI Real-time API وFastAPI بزمن استجابة منخفض.",
+        "تحسين خطوط الاستدلال المتوازية مما خفّض زمن الاستجابة بنسبة 35% مع الحفاظ على دقة تتجاوز 90%.",
+        "إدارة دورة عمل تعلم الآلة كاملة من تجهيز البيانات والـfeature engineering حتى النشر والمراقبة.",
+      ],
+    },
+  },
+  educationTitle: { en: "Education & Training", ar: "التعليم والتدريب" },
+  training: {
+    title: "NTI · Computer Vision & LLM Engineering",
+    period: "Jul 2026 – Oct 2026 · 420 Hours",
+    desc: {
+      en: "Deep Learning, Computer Vision (detection, tracking, segmentation), Transformers, RAG, LLM fine-tuning, AI Agents, and MLOps deployment.",
+      ar: "تدريب مكثف 420 ساعة في الرؤية الحاسوبية، التعلم العميق، الـRAG، ضبط النماذج، الـAI Agents ونشر الأنظمة.",
+    },
+  },
+  skillsTitle: { en: "Technical Stack", ar: "المهارات التقنية" },
+  skillGroups: [
+    { label: { en: "Languages", ar: "اللغات" }, items: ["Python", "SQL", "R", "JavaScript", "HTML/CSS"] },
+    { label: { en: "AI / ML / DL", ar: "الذكاء الاصطناعي" }, items: ["YOLOv8", "OpenAI Real-time API", "LangGraph", "Scikit-learn", "Computer Vision", "NLP", "RAG", "SMOTE"] },
+    { label: { en: "Frameworks", ar: "الأطر البرمجية" }, items: ["FastAPI", "React", "Next.js", "Node.js", "Streamlit"] },
+    { label: { en: "Tools & APIs", ar: "الأدوات" }, items: ["Meta Ads API", "Power BI", "Git / GitHub", "Telegram Bot API"] },
+  ],
+  projectsTitle: { en: "Selected Projects", ar: "مشاريع مختارة" },
+  projects: [
+    {
+      name: "AI Marketing OS (Sahm)",
+      tag: { en: "NTI Graduation Project", ar: "مشروع تخرج NTI" },
+      desc: {
+        en: "Agentic marketing platform integrating Meta Ads API natural-language analytics, OpenAI image workflows, and content strategy calendar.",
+        ar: "منصة تسويق ذكية بـ5 وكلاء تربط Meta Ads API بتحليل اللغة الطبيعية وتوليد الصور واستراتيجية المحتوى.",
+      },
+      stack: ["React", "Next.js", "FastAPI", "LangGraph", "Meta Ads API"],
+      href: "https://sahm-ai.vercel.app",
+      linkLabel: { en: "Live Demo ↗", ar: "معاينة حية ↗" },
+    },
+    {
+      name: "XMEGA Corner (xmegacorner.com)",
+      tag: { en: "Production Client Website", ar: "موقع عميل شغّال (Production)" },
+      desc: {
+        en: "Built from scratch for XMEGA Corner's multi-brand automotive service centers in Egypt — featuring booking flows, maintenance schedules, and an online spare-parts catalog.",
+        ar: "طوّرته من الصفر لمجموعة مراكز صيانة اكس ميجا كورنر في مصر — يشمل حجز المواعيد، جداول الصيانة الدورية، وتصفح وطلب قطع الغيار أونلاين.",
+      },
+      stack: ["Built from Scratch", "Production", "Booking & Catalog", "Arabic / RTL"],
+      href: "https://xmegacorner.com",
+      linkLabel: { en: "Visit Site ↗", ar: "زيارة الموقع ↗" },
+    },
+    {
+      name: "Real Estate Price & Sales Predictor",
+      tag: { en: "Dual-Model ML App", ar: "نظام تنبؤ مزدوج" },
+      desc: {
+        en: "Dual Regression + Classification ML system predicting property prices and sales likelihood with a React real-time interface.",
+        ar: "نظام تعلم آلي مزدوج (Regression + Classification) لتوقع أسعار العقارات واحتمالية البيع بواجهة React.",
+      },
+      stack: ["Python", "Scikit-learn", "React"],
+    },
+    {
+      name: "Stroke Risk Predictor",
+      tag: { en: "Healthcare ML", ar: "تعلم آلي طبي" },
+      desc: {
+        en: "Clinical risk classification model improving minority-class recall on imbalanced data using SMOTE.",
+        ar: "نموذج تصنيف لمخاطر السكتة الدماغية مع معالجة عدم توازن البيانات وتحسين الاسترجاع باستخدام SMOTE.",
+      },
+      stack: ["Python", "Scikit-learn", "SMOTE"],
+      href: "https://github.com/Yossef-80/Stroke-Predictor",
+      linkLabel: { en: "GitHub ↗", ar: "GitHub ↗" },
+    },
+  ],
+  languagesLabel: { en: "Languages: Arabic (Native) · English (Upper Intermediate B2)", ar: "اللغات: العربية (اللغة الأم) · الإنجليزية (فوق المتوسط B2)" },
 };

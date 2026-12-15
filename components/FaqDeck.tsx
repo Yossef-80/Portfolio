@@ -3,6 +3,7 @@
 // كروت أسئلة مكتوبة يدويًا — من غير LLM
 import { useRef, useState } from "react";
 import { faq, jokes, type Lang } from "@/lib/copy";
+import { playClick } from "@/lib/sound";
 
 export default function FaqDeck({ lang }: { lang: Lang }) {
   const [open, setOpen] = useState<number | null>(null);
@@ -10,6 +11,7 @@ export default function FaqDeck({ lang }: { lang: Lang }) {
   const clicks = useRef<number[]>([]);
 
   const pick = (i: number) => {
+    playClick();
     const now = Date.now();
     clicks.current = [...clicks.current.filter((c) => now - c < 2000), now];
     if (clicks.current.length > 5) {

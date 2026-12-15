@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useId, useRef, type CSSProperties } from "react";
 import type { Expression } from "@/lib/copy";
 
 // -----------------------------------------------------------
@@ -134,6 +134,9 @@ export default function Fahim({
 }) {
   const e = sleeping ? "sleepy" : expression;
   const ref = useRef<SVGSVGElement>(null);
+  const uid = useId().replace(/:/g, "");
+  const bodyId = `tokenBody-${uid}`;
+  const glowId = `tokenGlow-${uid}`;
 
   // عيون توكن بتلحق الماوس
   useEffect(() => {
@@ -166,12 +169,12 @@ export default function Fahim({
       aria-label="Fahim, the chatbot who thinks he is a film director"
     >
       <defs>
-        <radialGradient id="tokenBody" cx="36%" cy="26%" r="85%">
+        <radialGradient id={bodyId} cx="36%" cy="26%" r="85%">
           <stop offset="0%" stopColor="#e2ffb3" />
           <stop offset="42%" stopColor={GREEN} />
           <stop offset="100%" stopColor={GREEN_DEEP} />
         </radialGradient>
-        <filter id="tokenGlow" x="-70%" y="-70%" width="240%" height="240%">
+        <filter id={glowId} x="-70%" y="-70%" width="240%" height="240%">
           <feGaussianBlur stdDeviation="5" result="b" />
           <feMerge>
             <feMergeNode in="b" />
@@ -189,7 +192,7 @@ export default function Fahim({
         <circle cx="70" cy="147" r="2.8" fill={GREEN} opacity="0.75" />
       </g>
 
-      <g filter="url(#tokenGlow)">
+      <g filter={`url(#${glowId})`}>
         {/* هوائي بيبض */}
         <path d="M70 36 V18" stroke={GREEN_DARK} strokeWidth="5" strokeLinecap="round" />
         <circle className="token__orb" cx="70" cy="11" r="7" fill={GREEN} />
@@ -207,7 +210,7 @@ export default function Fahim({
              C121 117 99 137 70 137
              C41 137 19 117 19 83
              C19 53 39 30 70 30 Z"
-          fill="url(#tokenBody)"
+          fill={`url(#${bodyId})`}
         />
 
         {/* إضاءة سينمائية: ريم لايت + سبيكيولار */}

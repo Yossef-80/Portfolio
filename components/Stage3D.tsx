@@ -7,7 +7,7 @@
 // ------------------------------------------------------------
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { films, type FilmId } from "@/lib/copy";
 import { stage } from "@/lib/stage";
@@ -64,19 +64,33 @@ const ISLANDS: [number, number, number][] = [
 
 function makeShapes(n: number): Record<FilmId, Float32Array> {
   const face = faceShape(n);
-  // مدينة: عمارات من نقط
-  const towers = Array.from({ length: 36 }, (_, k) => ({
-    x: ((k % 6) - 2.5) * 0.95,
-    z: (Math.floor(k / 6) - 2.5) * 0.7,
-    h: 0.5 + Math.random() * 2.6,
-  }));
-  const city = shape(n, () => {
-    const t = towers[Math.floor(Math.random() * towers.length)];
-    const side = Math.floor(Math.random() * 4);
-    const u = rnd(0.55);
-    const dx = side < 2 ? u : side === 2 ? -0.275 : 0.275;
-    const dz = side >= 2 ? u : side === 0 ? -0.275 : 0.275;
-    return [t.x + dx, -1.8 + Math.random() * t.h, t.z + dz];
+  // كمبيوتر فيجن: بورتريه نقطي بالعمق + عدسة كاميرا + أشعة الفحص
+  const visionShape = shape(n, (i) => {
+    const k = i % 20;
+    if (k < 9) {
+      // رأس وكتفين بالعمق (تتبع الانتباه)
+      if (k < 5) {
+        const u = Math.random() * Math.PI * 2;
+        const v = Math.acos(2 * Math.random() - 1);
+        return [Math.sin(v) * Math.cos(u) * 0.68, 0.55 + Math.cos(v) * 0.78, Math.sin(v) * Math.sin(u) * 0.48];
+      }
+      const x = rnd(2.5);
+      const t = Math.random();
+      const arch = Math.cos((x / 1.35) * 1.1) * 0.35;
+      return [x, -1.25 + t * (0.95 + arch), rnd(0.55)];
+    }
+    if (k < 16) {
+      // حلقة عدسة الكاميرا
+      const a = Math.random() * Math.PI * 2;
+      const r = 2.55 + rnd(0.26);
+      return [Math.cos(a) * r, Math.sin(a) * r, rnd(0.25)];
+    }
+    // 4 أشعة منظور الكاميرا للداخل
+    const c = i % 4;
+    const sx = c % 2 ? 1 : -1;
+    const sy = c < 2 ? 1 : -1;
+    const t = Math.random();
+    return [sx * THREE.MathUtils.lerp(2.75, 1.35, t), sy * THREE.MathUtils.lerp(2.1, 0.95, t), THREE.MathUtils.lerp(1.6, -0.9, t)];
   });
   const ring = shape(n, () => {
     const a = Math.random() * Math.PI * 2;
@@ -110,16 +124,47 @@ function makeShapes(n: number): Record<FilmId, Float32Array> {
     const v = new THREE.Vector3(rnd(), rnd(), rnd()).normalize().multiplyScalar(2.4 + rnd(0.2));
     return [v.x, v.y, v.z];
   });
-  return { intro: face, board: face, vision: city, sahm: ring, cvtool: papers, business: funnel, journey: islands, hire: sphere };
+  return { intro: face, board: face, vision: visionShape, sahm: ring, cvtool: papers, business: funnel, journey: islands, hire: sphere };
+}
+
+function makeGlowSprite() {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext("2d")!;
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,0.95)");
+  g.addColorStop(0.22, "rgba(255,255,255,0.85)");
+  g.addColorStop(0.55, "rgba(255,255,255,0.28)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /* ---------------- النقط المتحولة ---------------- */
-function Particles({ count }: { count: number }) {
+function Particles({ count, sprite, reduced }: { count: number; sprite: THREE.CanvasTexture; reduced: boolean }) {
   const ref = useRef<THREE.Points>(null);
+  const { viewport, size } = useThree();
   const shapes = useMemo(() => makeShapes(count), [count]);
   const pos = useMemo(() => shape(count, () => [rnd(24), rnd(14), rnd(6)]), [count]);
-  const color = useMemo(() => new THREE.Color("#9dff3c"), []);
-  const target = useMemo(() => new THREE.Color(), []);
+  const colors = useMemo(() => {
+    const arr = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      arr[i * 3] = 0.616;
+      arr[i * 3 + 1] = 1.0;
+      arr[i * 3 + 2] = 0.235;
+    }
+    return arr;
+  }, [count]);
+  const weights = useMemo(() => Float32Array.from({ length: count }, () => Math.random()), [count]);
+  const colorA = useMemo(() => new THREE.Color("#9dff3c"), []);
+  const colorB = useMemo(() => new THREE.Color("#eaffe0"), []);
+  const targetA = useMemo(() => new THREE.Color(), []);
+  const targetB = useMemo(() => new THREE.Color(), []);
+  const mix = useMemo(() => new THREE.Color(), []);
 
   useFrame(({ clock }, delta) => {
     const pts = ref.current;
@@ -129,20 +174,74 @@ function Particles({ count }: { count: number }) {
     const k = 1 - Math.exp(-Math.min(delta, 0.05) * 3.2);
     const t = clock.elapsedTime;
     const boom = 1 + stage.burst * 2.5;
-    for (let i = 0; i < count * 3; i += 3) {
-      pos[i] += (to[i] * boom + Math.sin(t + i) * 0.03 - pos[i]) * k;
-      pos[i + 1] += (to[i + 1] * boom + Math.cos(t * 0.8 + i) * 0.03 - pos[i + 1]) * k;
-      pos[i + 2] += (to[i + 2] * boom - pos[i + 2]) * k;
+    const [a, b] = colorsFor(id);
+    targetA.set(a);
+    targetB.set(b);
+    colorA.lerp(targetA, 0.06);
+    colorB.lerp(targetB, 0.06);
+
+    const narrow = size.width < 961;
+    const center = id === "board" || id === "hire";
+    const rigX = narrow || center ? 0 : (stage.rtl ? -1 : 1) * viewport.width * 0.23;
+    const rigY = narrow ? viewport.height * 0.25 : center ? 0 : 1.15;
+    const baseS = narrow ? Math.min(0.62, viewport.width / 7) : Math.min(0.78, viewport.width / 16);
+    const rigScale = Math.max(0.05, baseS * (center ? 1.25 : 1));
+    const lx = (stage.mx * viewport.width - rigX) / rigScale;
+    const ly = (-stage.my * viewport.height - rigY) / rigScale;
+    const rlx = (stage.rippleX * viewport.width - rigX) / rigScale;
+    const rly = (-stage.rippleY * viewport.height - rigY) / rigScale;
+    const hasRipple = !reduced && stage.ripple > 0.01;
+    const ringR = (1 - stage.ripple) * 6.5;
+
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      let tx = to[i3] * boom + Math.sin(t + i3) * 0.03;
+      let ty = to[i3 + 1] * boom + Math.cos(t * 0.8 + i3) * 0.03;
+      let tz = to[i3 + 2] * boom;
+
+      if (!reduced && stage.mActive) {
+        const dx = tx - lx;
+        const dy = ty - ly;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 2.25 && d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          const f = (1 - d / 1.5) ** 2;
+          tx += (dx / d) * f * 0.78;
+          ty += (dy / d) * f * 0.78;
+          tz += f * 0.45;
+        }
+      }
+
+      if (hasRipple) {
+        const rdx = tx - rlx;
+        const rdy = ty - rly;
+        const rd = Math.hypot(rdx, rdy);
+        const wave = Math.exp(-((rd - ringR) ** 2) * 3.2) * stage.ripple * 0.85;
+        if (rd > 0.001 && wave > 0.002) {
+          tx += (rdx / rd) * wave;
+          ty += (rdy / rd) * wave;
+          tz += wave * 0.6;
+        }
+      }
+
+      pos[i3] += (tx - pos[i3]) * k;
+      pos[i3 + 1] += (ty - pos[i3 + 1]) * k;
+      pos[i3 + 2] += (tz - pos[i3 + 2]) * k;
+
+      const w = (weights[i] + Math.sin(t * 0.6 + i * 0.05) * 0.15 + 1) % 1;
+      mix.copy(colorA).lerp(colorB, w);
+      colors[i3] = mix.r;
+      colors[i3 + 1] = mix.g;
+      colors[i3 + 2] = mix.b;
     }
     stage.burst = Math.max(0, stage.burst - delta * 1.2);
+    stage.ripple = Math.max(0, stage.ripple - delta * 1.4);
     pts.geometry.attributes.position.needsUpdate = true;
-    const [a, b] = colorsFor(id);
-    target.set(Math.sin(t * 0.7) > 0.4 ? b : a);
-    color.lerp(target, 0.04);
+    pts.geometry.attributes.color.needsUpdate = true;
+
     const mat = pts.material as THREE.PointsMaterial;
-    mat.color.copy(color);
     // نخفّت النقط ورا الكلام اللي في النص
-    mat.opacity += ((id === "board" || id === "hire" ? 0.35 : 0.85) - mat.opacity) * k;
+    mat.opacity += ((id === "board" || id === "hire" ? 0.28 : 0.68) - mat.opacity) * k;
     // الوش يواجه الكاميرا، وباقي العوالم تلف مع الـscroll
     const flat = id === "intro" || id === "board" || id === "cvtool";
     const ry = flat ? Math.sin(t * 0.4) * 0.15 : -0.6 + stage.progress * 1.3 + Math.sin(t * 0.25) * 0.1;
@@ -154,10 +253,53 @@ function Particles({ count }: { count: number }) {
     <points ref={ref} frustumCulled={false}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[pos, 3]} />
+        <bufferAttribute attach="attributes-color" args={[colors, 3]} />
       </bufferGeometry>
-      <pointsMaterial size={0.055} transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} />
+      <pointsMaterial map={sprite} vertexColors size={0.11} transparent opacity={0.68} depthWrite={false} blending={THREE.AdditiveBlending} />
     </points>
   );
+}
+
+/* غبار سينمائي خفيف في الخلفية */
+function AmbientDust({ count, sprite }: { count: number; sprite: THREE.CanvasTexture }) {
+  const ref = useRef<THREE.Points>(null);
+  const pos = useMemo(() => shape(count, () => [rnd(18), rnd(11), -2 + rnd(6)]), [count]);
+  const color = useMemo(() => new THREE.Color("#9dff3c"), []);
+  const target = useMemo(() => new THREE.Color(), []);
+
+  useFrame(({ clock }) => {
+    const pts = ref.current;
+    if (!pts) return;
+    const [a] = colorsFor(stage.film);
+    target.set(a);
+    color.lerp(target, 0.04);
+    (pts.material as THREE.PointsMaterial).color.copy(color);
+    pts.rotation.y = clock.elapsedTime * 0.025;
+    pts.position.y = Math.sin(clock.elapsedTime * 0.18) * 0.25;
+  });
+
+  return (
+    <points ref={ref} frustumCulled={false}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[pos, 3]} />
+      </bufferGeometry>
+      <pointsMaterial map={sprite} size={0.13} transparent opacity={0.18} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </points>
+  );
+}
+
+/* إضاءة بتتلوّن حسب الفيلم الحالي */
+function DynamicLight() {
+  const light = useRef<THREE.PointLight>(null);
+  const color = useMemo(() => new THREE.Color("#9dff3c"), []);
+  const target = useMemo(() => new THREE.Color(), []);
+  useFrame(() => {
+    if (!light.current) return;
+    target.set(colorsFor(stage.film)[0]);
+    color.lerp(target, 0.06);
+    light.current.color.copy(color);
+  });
+  return <pointLight ref={light} position={[-3, 2, 4]} intensity={0.9} decay={0} distance={18} />;
 }
 
 /* مجموعة بتكبر لما فيلمها يشتغل */
@@ -180,29 +322,95 @@ function World({ id, children }: { id: FilmId; children: ReactNode }) {
   );
 }
 
-/* ---- خيال علمي: شعاع scan ومربعات detection ---- */
+/* ---- رؤية حاسوبية: عدسة كاميرا، مربعات YOLOv8 تتفلتر بالثقة، ونقاط تتبع ---- */
+const VISION_BOXES: { pos: [number, number, number]; score: number; color: string; size: [number, number, number] }[] = [
+  { pos: [-0.05, 0.15, 0.2], score: 0.99, color: "#35e1ff", size: [1.55, 2.05, 1.05] },
+  { pos: [1.55, -0.35, 0.55], score: 0.97, color: "#ff4d6d", size: [0.95, 0.95, 0.85] },
+  { pos: [-1.45, -0.55, 0.65], score: 0.64, color: "#ffd166", size: [0.75, 0.75, 0.75] },
+];
+
+const LANDMARKS: [number, number, number][] = [
+  [-0.24, 0.72, 0.52],
+  [0.24, 0.72, 0.52],
+  [0, 0.5, 0.6],
+  [-0.2, 0.25, 0.5],
+  [0.2, 0.25, 0.5],
+  [0, -0.2, 0.45],
+];
+
 function Vision() {
   const scan = useRef<THREE.Mesh>(null);
   const boxes = useRef<THREE.Group>(null);
+  const ringA = useRef<THREE.Mesh>(null);
+  const ringB = useRef<THREE.Mesh>(null);
+  const kpGroup = useRef<THREE.Group>(null);
   const edges = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), []);
-  useFrame(({ clock }) => {
+  const kpLines = useMemo(() => {
+    const pairs = [0, 1, 0, 2, 1, 2, 2, 3, 2, 4, 3, 4, 2, 5];
+    const g = new THREE.BufferGeometry();
+    g.setFromPoints(pairs.map((idx) => new THREE.Vector3(...LANDMARKS[idx])));
+    return g;
+  }, []);
+
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
-    if (scan.current) scan.current.position.y = -1.8 + ((t * 0.9) % 3.4);
-    boxes.current?.children.forEach((b, i) => b.scale.setScalar(0.85 + Math.max(0, Math.sin(t * 2 - i * 1.6)) * 0.25));
+    const k = Math.min(1, delta * 8);
+    if (scan.current) {
+      const speed = stage.cvFast ? 1.45 : 0.85;
+      scan.current.position.y = -1.7 + ((t * speed) % 3.3);
+      (scan.current.material as THREE.MeshBasicMaterial).opacity = stage.cvFast ? 0.22 : 0.12;
+    }
+    if (ringA.current) ringA.current.rotation.z = t * 0.28;
+    if (ringB.current) ringB.current.rotation.z = -t * 0.2;
+    boxes.current?.children.forEach((b, i) => {
+      const cfg = VISION_BOXES[i];
+      const active = cfg.score >= stage.cvConf;
+      const pulse = 1 + Math.max(0, Math.sin(t * 2.2 - i * 1.4)) * 0.08;
+      const target = active ? pulse : 0.01;
+      const cur = b.scale.x / cfg.size[0];
+      const next = cur + (target - cur) * k;
+      b.scale.set(cfg.size[0] * next, cfg.size[1] * next, cfg.size[2] * next);
+      b.visible = next > 0.03;
+    });
+    kpGroup.current?.children.forEach((dot, i) => {
+      if (i >= LANDMARKS.length) return;
+      const s = 0.9 + Math.sin(t * 4 + i * 0.8) * 0.25;
+      dot.scale.setScalar(s);
+    });
   });
+
   return (
     <>
       <gridHelper args={[7, 14, "#35e1ff", "#1b4a66"]} position={[0, -1.82, 0]} />
+      <mesh ref={ringA} position={[0, 0.1, -0.35]}>
+        <torusGeometry args={[2.55, 0.032, 10, 48, Math.PI * 1.65]} />
+        <meshBasicMaterial color="#35e1ff" transparent opacity={0.55} />
+      </mesh>
+      <mesh ref={ringB} position={[0, 0.1, -0.45]}>
+        <torusGeometry args={[2.82, 0.025, 10, 48, Math.PI * 1.35]} />
+        <meshBasicMaterial color="#8a7dff" transparent opacity={0.45} />
+      </mesh>
       <mesh ref={scan} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[6, 4.6]} />
-        <meshBasicMaterial color="#35e1ff" transparent opacity={0.12} side={THREE.DoubleSide} depthWrite={false} />
+        <planeGeometry args={[5.8, 4.4]} />
+        <meshBasicMaterial color="#35e1ff" transparent opacity={0.22} side={THREE.DoubleSide} depthWrite={false} blending={THREE.AdditiveBlending} />
       </mesh>
       <group ref={boxes}>
-        {[[-1.4, 0.3, 1], [1.5, -0.3, 0.6], [0.2, 1.1, -0.8]].map((p, i) => (
-          <lineSegments key={i} geometry={edges} position={p as [number, number, number]}>
-            <lineBasicMaterial color={i === 1 ? "#ff4d6d" : "#8a7dff"} />
+        {VISION_BOXES.map((b, i) => (
+          <lineSegments key={i} geometry={edges} position={b.pos} scale={b.size}>
+            <lineBasicMaterial color={b.color} />
           </lineSegments>
         ))}
+      </group>
+      <group ref={kpGroup}>
+        {LANDMARKS.map((p, i) => (
+          <mesh key={i} position={p}>
+            <sphereGeometry args={[0.045, 12, 12]} />
+            <meshBasicMaterial color="#35e1ff" />
+          </mesh>
+        ))}
+        <lineSegments geometry={kpLines}>
+          <lineBasicMaterial color="#8a7dff" transparent opacity={0.55} />
+        </lineSegments>
       </group>
     </>
   );
@@ -272,37 +480,170 @@ function Heist() {
   );
 }
 
-/* ---- مدرسة: ورقة CV كبيرة وقلم أحمر ---- */
+/* ---- مراجع الـCV الذكي: ورقة CV، ليزر فحص، قلم أحمر، وحلقة التقييم ---- */
+const CV_LINES = [1.0, 0.85, 0.95, 0.9, 0.78, 0.96, 0.72];
+
 function School() {
   const paper = useRef<THREE.Group>(null);
   const pen = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
+  const scanner = useRef<THREE.Mesh>(null);
+  const halo = useRef<THREE.Group>(null);
+  const crystal = useRef<THREE.Mesh>(null);
+  const lineRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const cWarn = useMemo(() => new THREE.Color("#ff6b6b"), []);
+  const cOk = useMemo(() => new THREE.Color("#7cffb2"), []);
+  const cFillOk = useMemo(() => new THREE.Color("#22a861"), []);
+  const tmp = useMemo(() => new THREE.Color(), []);
+
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
-    if (paper.current) paper.current.rotation.z = Math.sin(t * 0.8) * 0.06;
-    if (pen.current) pen.current.position.set(0.3 + Math.sin(t * 2.6) * 0.8, 0.9 - ((t * 0.35) % 2), 0.5);
+    const fixed = stage.cvFixed;
+    const k = Math.min(1, delta * 6);
+
+    if (paper.current) {
+      paper.current.rotation.z = Math.sin(t * 0.7) * 0.045;
+      paper.current.position.y = Math.sin(t * 1.1) * 0.04;
+    }
+
+    // حركة الماسح الضوئي (AI Scanline)
+    if (scanner.current) {
+      scanner.current.position.y = Math.sin(t * 1.5) * 1.28;
+      const sm = scanner.current.material as THREE.MeshBasicMaterial;
+      sm.color.lerp(fixed ? cOk : cWarn, k);
+    }
+
+    // خطوط الـCV الضعيفة بتتحول لأخضر وتطول عند التصحيح
+    [2, 5].forEach((idx) => {
+      const m = lineRefs.current[idx];
+      if (!m) return;
+      m.scale.x += ((fixed ? 1.0 : 0.6) - m.scale.x) * k;
+      const mat = m.material as THREE.MeshStandardMaterial;
+      mat.color.lerp(fixed ? cFillOk : cWarn, k);
+      mat.emissive.lerp(fixed ? cOk : cWarn, k);
+      mat.emissiveIntensity += ((fixed ? 0.45 : 0.35 + Math.sin(t * 4) * 0.12) - mat.emissiveIntensity) * k;
+    });
+
+    // القلم الأحمر: بيعلم على الأسطر أو يرتاح فوق لما التقييم ينجح
+    if (pen.current) {
+      const gx = fixed ? 1.28 : 0.25 + Math.sin(t * 2.5) * 0.65;
+      const gy = fixed ? 1.25 + Math.sin(t * 2) * 0.08 : 0.1 - ((t * 0.45) % 1.35);
+      const gz = fixed ? 0.55 : 0.42;
+      pen.current.position.x += (gx - pen.current.position.x) * k;
+      pen.current.position.y += (gy - pen.current.position.y) * k;
+      pen.current.position.z += (gz - pen.current.position.z) * k;
+      pen.current.rotation.z += ((fixed ? -0.45 : -0.7 + Math.sin(t * 3) * 0.08) - pen.current.rotation.z) * k;
+    }
+
+    // حلقة التقييم والكريستالة (BYOK)
+    if (halo.current) {
+      halo.current.rotation.z = t * 0.6;
+      const torus = halo.current.children[0] as THREE.Mesh | undefined;
+      if (torus) {
+        const tm = torus.material as THREE.MeshStandardMaterial;
+        tmp.copy(fixed ? cOk : cWarn);
+        tm.color.lerp(tmp, k);
+        tm.emissive.lerp(tmp, k);
+      }
+      const s = fixed ? 1.12 : 0.92;
+      halo.current.scale.setScalar(halo.current.scale.x + (s - halo.current.scale.x) * k);
+    }
+    if (crystal.current) {
+      crystal.current.rotation.y = t * 1.4;
+      crystal.current.rotation.x = t * 0.9;
+      crystal.current.position.set(Math.cos(t * 1.3) * 0.58, Math.sin(t * 1.3) * 0.58, 0.05);
+    }
   });
+
   return (
     <>
       <group ref={paper}>
+        {/* إطار خلفي يعطي عمق */}
+        <mesh position={[0, 0, -0.02]}>
+          <planeGeometry args={[2.44, 3.14]} />
+          <meshStandardMaterial color="#121c22" emissive="#7cffb2" emissiveIntensity={0.14} side={THREE.DoubleSide} />
+        </mesh>
+        {/* ورقة الـCV */}
         <mesh>
-          <planeGeometry args={[2.3, 3]} />
-          <meshBasicMaterial color="#f4f1e6" side={THREE.DoubleSide} />
+          <planeGeometry args={[2.3, 3.0]} />
+          <meshStandardMaterial color="#f4f1e6" roughness={0.85} emissive="#e9e4d0" emissiveIntensity={0.08} side={THREE.DoubleSide} />
         </mesh>
-        {Array.from({ length: 9 }, (_, i) => (
-          <mesh key={i} position={[-0.15 - (i % 3) * 0.1, 1.1 - i * 0.28, 0.01]}>
-            <planeGeometry args={[1.6 - (i % 3) * 0.25, 0.08]} />
-            <meshBasicMaterial color={i === 2 || i === 6 ? "#ff6b6b" : "#9a978c"} />
-          </mesh>
-        ))}
+        {/* صورة البروفايل والعنوان في أعلى الـCV */}
+        <mesh position={[-0.68, 1.04, 0.015]}>
+          <circleGeometry args={[0.24, 24]} />
+          <meshStandardMaterial color="#7cffb2" emissive="#7cffb2" emissiveIntensity={0.28} />
+        </mesh>
+        <mesh position={[0.24, 1.13, 0.015]}>
+          <planeGeometry args={[1.15, 0.13]} />
+          <meshStandardMaterial color="#2a323b" />
+        </mesh>
+        <mesh position={[0.14, 0.94, 0.015]}>
+          <planeGeometry args={[0.95, 0.075]} />
+          <meshStandardMaterial color="#7d8790" />
+        </mesh>
+        <mesh position={[0, 0.72, 0.015]}>
+          <planeGeometry args={[1.86, 0.025]} />
+          <meshStandardMaterial color="#c9c4b5" />
+        </mesh>
+
+        {/* سطور الـCV */}
+        {CV_LINES.map((w, i) => {
+          const isIssue = i === 2 || i === 5;
+          return (
+            <mesh
+              key={i}
+              ref={(el) => { lineRefs.current[i] = el; }}
+              position={[-0.9 + (w * 1.75) / 2, 0.48 - i * 0.25, 0.015]}
+            >
+              <planeGeometry args={[w * 1.75, 0.085]} />
+              <meshStandardMaterial
+                color={isIssue ? "#ff6b6b" : "#8c9298"}
+                emissive={isIssue ? "#ff4d4d" : "#000000"}
+                emissiveIntensity={isIssue ? 0.35 : 0}
+              />
+            </mesh>
+          );
+        })}
+
+        {/* شعاع الفحص الذكي */}
+        <mesh ref={scanner} position={[0, 0, 0.03]}>
+          <planeGeometry args={[2.5, 0.13]} />
+          <meshBasicMaterial color="#ff6b6b" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
       </group>
+
+      {/* القلم الأحمر بتفاصيله */}
       <group ref={pen} rotation={[0, 0, -0.7]}>
-        <mesh position={[0, 0.6, 0]}>
-          <cylinderGeometry args={[0.09, 0.09, 1.1, 12]} />
-          <meshBasicMaterial color="#e63946" />
+        <mesh position={[0, 0.62, 0]}>
+          <cylinderGeometry args={[0.085, 0.085, 1.05, 16]} />
+          <meshStandardMaterial color="#e63946" roughness={0.3} emissive="#e63946" emissiveIntensity={0.22} />
         </mesh>
-        <mesh rotation={[Math.PI, 0, 0]}>
-          <coneGeometry args={[0.09, 0.22, 12]} />
-          <meshBasicMaterial color="#222222" />
+        <mesh position={[0, 0.22, 0]}>
+          <cylinderGeometry args={[0.092, 0.092, 0.08, 16]} />
+          <meshStandardMaterial color="#ffd166" metalness={0.6} roughness={0.25} />
+        </mesh>
+        <mesh position={[0, 0.12, 0]}>
+          <cylinderGeometry args={[0.086, 0.082, 0.14, 16]} />
+          <meshStandardMaterial color="#1f242c" roughness={0.5} />
+        </mesh>
+        <mesh position={[0, -0.05, 0]} rotation={[Math.PI, 0, 0]}>
+          <coneGeometry args={[0.082, 0.2, 16]} />
+          <meshStandardMaterial color="#2a2f38" roughness={0.4} />
+        </mesh>
+        <mesh position={[0, -0.17, 0]}>
+          <sphereGeometry args={[0.032, 12, 12]} />
+          <meshBasicMaterial color="#ff6b6b" />
+        </mesh>
+      </group>
+
+      {/* حلقة التقييم + مفتاح API (BYOK) */}
+      <group ref={halo} position={[1.45, 0.96, 0.28]}>
+        <mesh>
+          <torusGeometry args={[0.42, 0.055, 12, 36]} />
+          <meshStandardMaterial color="#ff6b6b" emissive="#ff6b6b" emissiveIntensity={0.55} />
+        </mesh>
+        <mesh ref={crystal}>
+          <octahedronGeometry args={[0.14, 0]} />
+          <meshStandardMaterial color="#ffd166" emissive="#ffd166" emissiveIntensity={0.6} flatShading />
         </mesh>
       </group>
     </>
@@ -350,10 +691,13 @@ function Funnel() {
 /* ---- مغامرة: جزر طايرة وفهيم بينط بينها ---- */
 function Adventure() {
   const hero = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
+  const smoothPos = useRef(0);
+  useFrame(({ clock }, delta) => {
     const m = hero.current;
     if (!m) return;
-    const x = Math.min(1.999, stage.progress * 2.4);
+    const raw = stage.island !== null ? Math.min(1.999, stage.island) : Math.min(1.999, stage.progress * 2.4);
+    smoothPos.current += (raw - smoothPos.current) * Math.min(1, delta * 6);
+    const x = Math.max(0, Math.min(1.999, smoothPos.current));
     const i = Math.floor(x);
     const f = x - i;
     const a = ISLANDS[i];
@@ -394,19 +738,31 @@ function Rig({ children }: { children: ReactNode }) {
   const mouse = useRef({ x: 0, y: 0 });
   useEffect(() => {
     const move = (e: PointerEvent) => {
-      mouse.current.x = e.clientX / window.innerWidth - 0.5;
-      mouse.current.y = e.clientY / window.innerHeight - 0.5;
+      const nx = e.clientX / window.innerWidth - 0.5;
+      const ny = e.clientY / window.innerHeight - 0.5;
+      mouse.current.x = nx;
+      mouse.current.y = ny;
+      stage.mx = nx;
+      stage.my = ny;
+      stage.mActive = true;
+    };
+    const leave = () => {
+      stage.mActive = false;
     };
     window.addEventListener("pointermove", move, { passive: true });
-    return () => window.removeEventListener("pointermove", move);
+    window.addEventListener("pointerleave", leave);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerleave", leave);
+    };
   }, []);
   useFrame(() => {
     const g = ref.current;
     if (!g) return;
     const narrow = size.width < 961;
     const center = stage.film === "board" || stage.film === "hire";
-    const x = narrow || center ? 0 : viewport.width * 0.23;
-    const y = narrow ? viewport.height * 0.25 : center ? 0 : 1.15;
+    const x = narrow || center ? 0 : (stage.rtl ? -1 : 1) * viewport.width * 0.23;
+    const y = narrow ? viewport.height * 0.25 : stage.film === "intro" ? 0.2 : center ? 0 : 1.35;
     const s = narrow ? Math.min(0.62, viewport.width / 7) : Math.min(0.78, viewport.width / 16);
     g.position.x += (x - g.position.x) * 0.06;
     g.position.y += (y - g.position.y) * 0.06;
@@ -420,6 +776,15 @@ function Rig({ children }: { children: ReactNode }) {
 export default function Stage3D() {
   const small = typeof window !== "undefined" && window.innerWidth < 961;
   const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [sprite, setSprite] = useState<THREE.CanvasTexture | null>(null);
+  useEffect(() => {
+    const tex = makeGlowSprite();
+    setSprite(tex);
+    return () => {
+      tex.dispose();
+    };
+  }, []);
+
   return (
     <div className="bg3d" aria-hidden="true">
       <Canvas
@@ -429,10 +794,12 @@ export default function Stage3D() {
         frameloop={reduced ? "demand" : "always"}
         fallback={<div />}
       >
-        <ambientLight intensity={0.8} />
-        <directionalLight position={[4, 6, 5]} intensity={1.6} />
+        <ambientLight intensity={0.75} />
+        <directionalLight position={[4, 6, 5]} intensity={1.35} />
+        <DynamicLight />
+        {sprite && <AmbientDust count={small ? 80 : 180} sprite={sprite} />}
         <Rig>
-          <Particles count={small ? 1100 : 2800} />
+          {sprite && <Particles count={small ? 1100 : 2800} sprite={sprite} reduced={reduced} />}
           <World id="vision"><Vision /></World>
           <World id="sahm"><Heist /></World>
           <World id="cvtool"><School /></World>
